@@ -12,6 +12,9 @@
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
 <title>🎸 Гитарный трекер</title>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -193,11 +196,51 @@
     margin-top: 8px; font-size: 11px; color: #6e6b67; text-align: center;
     line-height: 1.4;
   }
+
+  /* ===== Авторизация ===== */
+  .auth-bar { display: flex; justify-content: center; align-items: center;
+    gap: 8px; margin-bottom: 12px; font-size: 13px; }
+  .auth-btn { background: #3d3a36; color: #e8e6e3; border: 1px solid #4a4642;
+    border-radius: 8px; padding: 8px 14px; font-size: 13px; cursor: pointer;
+    transition: background 0.2s; }
+  .auth-btn:hover { background: #4a4642; }
+  .auth-email { color: #8a8784; max-width: 160px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .auth-btn-logout { color: #f88; border-color: rgba(255,100,100,0.3); }
+  .auth-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+    display: flex; align-items: center; justify-content: center; z-index: 1000; }
+  .auth-modal-content { background: #312e2b; border: 1px solid #3d3a36;
+    border-radius: 16px; padding: 24px; width: 90%; max-width: 340px; }
+  .auth-modal-content h3 { color: #e8e6e3; font-size: 18px; margin-bottom: 16px;
+    text-align: center; }
+  .auth-input { display: block; width: 100%; padding: 12px; margin-bottom: 10px;
+    background: #262421; border: 1px solid #3d3a36; border-radius: 8px;
+    color: #e8e6e3; font-size: 14px; }
+  .auth-error { color: #f88; font-size: 12px; min-height: 16px;
+    margin-bottom: 10px; text-align: center; }
+  .auth-submit { display: block; width: 100%; padding: 12px; margin-bottom: 8px;
+    background: #81b64c; color: #1a1a1a; border: none; border-radius: 8px;
+    font-size: 14px; font-weight: 700; cursor: pointer; }
+  .auth-submit:hover { background: #8fc45a; }
+  .auth-switch, .auth-cancel { display: block; width: 100%; background: none;
+    border: none; color: #8a8784; font-size: 12px; cursor: pointer;
+    padding: 6px; text-align: center; }
+  .auth-switch:hover, .auth-cancel:hover { color: #e8e6e3; }
 </style>
 </head>
 <body>
 <div class="app">
   <div class="header"><h1>🎸 Гитарный трекер</h1></div>
+
+  <div class="auth-bar">
+    <div id="authNotLogged">
+      <button class="auth-btn" id="btnShowLogin">Войти в аккаунт</button>
+    </div>
+    <div id="authLogged" style="display:none; align-items:center; gap:8px;">
+      <span class="auth-email" id="authEmail"></span>
+      <button class="auth-btn auth-btn-logout" id="btnLogout">Выйти</button>
+    </div>
+  </div>
 
   <div class="streak-card">
     <div class="streak-fire">🔥</div>
@@ -241,6 +284,18 @@
     <div class="admin-info" id="adminInfo">Админ-меток нет</div>
     <div class="admin-hint">Выбери день и присвой ему значение — увидишь, как поведёт себя серия. Честная серия не тронута.</div>
   </div>
+
+  <div class="auth-modal" id="authModal" style="display:none;">
+    <div class="auth-modal-content">
+      <h3 id="authModalTitle">Вход</h3>
+      <input type="email" id="authInputEmail" class="auth-input" placeholder="Email">
+      <input type="password" id="authInputPassword" class="auth-input" placeholder="Пароль (мин. 6 символов)">
+      <div class="auth-error" id="authError"></div>
+      <button class="auth-submit" id="authSubmitBtn">Войти</button>
+      <button class="auth-switch" id="authSwitchBtn">Нет аккаунта? Зарегистрироваться</button>
+      <button class="auth-cancel" id="authCancelBtn">Отмена</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -268,6 +323,53 @@ function getWeekStart(date) {
 }
 
 const STORAGE_KEY = 'guitar-tracker-v1';
+
+// ===== Firebase =====
+const firebaseConfig = {
+  apiKey: "AIzaSyDBOC2W1pxX6DHQ3lGYuvB6Xq2yUDSAw-w",
+  authDomain: "guitar-tracker-2eeb9.firebaseapp.com",
+  projectId: "guitar-tracker-2eeb9",
+  storageBucket: "guitar-tracker-2eeb9.firebasestorage.app",
+  messagingSenderId: "501918546313",
+  appId: "1:501918546313:web:6a4cd99dc928f1e12cc958",
+  measurementId: "G-T9T49RQX4G"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+let currentUser = null;
+
+function loadRemoteData() {
+  if (!currentUser) return Promise.resolve(null);
+  return db.collection('users').doc(currentUser.uid).get()
+    .then(doc => doc.exists ? doc.data() : null)
+    .catch(err => { console.error('Ошибка загрузки:', err); return null; });
+}
+
+function saveRemoteData(data) {
+  if (!currentUser) return Promise.resolve();
+  return db.collection('users').doc(currentUser.uid).set({
+    played: data.played || [],
+    adminMarked: data.adminMarked || {},
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }).catch(err => console.error('Ошибка сохранения:', err));
+}
+
+function mergeData(local, remote) {
+  if (!remote) return local;
+  const playedSet = new Set([...(local.played || []), ...(remote.played || [])]);
+  const adminMarked = { ...(remote.adminMarked || {}), ...(local.adminMarked || {}) };
+  return { played: [...playedSet].sort(), adminMarked };
+}
+
+async function syncOnLogin() {
+  const remote = await loadRemoteData();
+  const merged = mergeData(data, remote);
+  data = merged;
+  saveData(data);
+  render();
+}
+
 function loadData() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -282,6 +384,9 @@ function loadData() {
 function saveData(data) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
   catch (e) { console.error(e); }
+  if (currentUser && typeof saveRemoteData === 'function') {
+    saveRemoteData(data);
+  }
 }
 
 function assignFreezes(playedSet, todayKey) {
@@ -542,6 +647,82 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       .catch((err) => console.error('SW не зарегистрирован:', err));
   });
 }
+
+// ===== Аутентификация =====
+let authMode = 'login';
+
+function openAuthModal(mode) {
+  authMode = mode;
+  document.getElementById('authModalTitle').textContent = mode === 'login' ? 'Вход' : 'Регистрация';
+  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Войти' : 'Создать аккаунт';
+  document.getElementById('authSwitchBtn').textContent = mode === 'login'
+    ? 'Нет аккаунта? Зарегистрироваться'
+    : 'Уже есть аккаунт? Войти';
+  document.getElementById('authError').textContent = '';
+  document.getElementById('authInputEmail').value = '';
+  document.getElementById('authInputPassword').value = '';
+  document.getElementById('authModal').style.display = 'flex';
+}
+
+function closeAuthModal() {
+  document.getElementById('authModal').style.display = 'none';
+}
+
+document.getElementById('btnShowLogin').addEventListener('click', () => openAuthModal('login'));
+document.getElementById('authCancelBtn').addEventListener('click', closeAuthModal);
+document.getElementById('authSwitchBtn').addEventListener('click', () => {
+  openAuthModal(authMode === 'login' ? 'register' : 'login');
+});
+
+document.getElementById('authSubmitBtn').addEventListener('click', async () => {
+  const email = document.getElementById('authInputEmail').value.trim();
+  const password = document.getElementById('authInputPassword').value;
+  const errEl = document.getElementById('authError');
+  errEl.textContent = '';
+
+  if (!email || !password) { errEl.textContent = 'Заполни email и пароль'; return; }
+  if (password.length < 6) { errEl.textContent = 'Пароль минимум 6 символов'; return; }
+
+  try {
+    if (authMode === 'login') {
+      await auth.signInWithEmailAndPassword(email, password);
+    } else {
+      await auth.createUserWithEmailAndPassword(email, password);
+    }
+    closeAuthModal();
+  } catch (e) {
+    const map = {
+      'auth/wrong-password': 'Неверный пароль',
+      'auth/user-not-found': 'Аккаунт не найден',
+      'auth/email-already-in-use': 'Этот email уже зарегистрирован',
+      'auth/invalid-email': 'Неверный формат email',
+      'auth/weak-password': 'Слишком слабый пароль',
+      'auth/network-request-failed': 'Нет соединения с интернетом',
+      'auth/too-many-requests': 'Слишком много попыток, попробуй позже'
+    };
+    errEl.textContent = map[e.code] || e.message;
+  }
+});
+
+document.getElementById('btnLogout').addEventListener('click', () => {
+  auth.signOut();
+});
+
+auth.onAuthStateChanged(async (user) => {
+  currentUser = user;
+  const notLogged = document.getElementById('authNotLogged');
+  const logged = document.getElementById('authLogged');
+  if (user) {
+    notLogged.style.display = 'none';
+    logged.style.display = 'flex';
+    document.getElementById('authEmail').textContent = user.email;
+    await syncOnLogin();
+  } else {
+    notLogged.style.display = 'block';
+    logged.style.display = 'none';
+    render();
+  }
+});
 </script>
 </body>
 </html>
