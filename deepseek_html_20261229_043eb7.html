@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#262421">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Гитара">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>🎸 Гитарный трекер</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #262421;
+    min-height: 100vh;
+    color: #e8e6e3;
+    padding: 24px 16px;
+    display: flex;
+    justify-content: center;
+  }
+  .app { max-width: 440px; width: 100%; }
+  .header { text-align: center; margin-bottom: 20px; }
+  .header h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.5px; color: #e8e6e3; }
+
+  .streak-card {
+    background: #312e2b;
+    border: 1px solid #3d3a36;
+    border-radius: 20px;
+    padding: 24px 20px;
+    text-align: center;
+    margin-bottom: 16px;
+  }
+  .streak-fire { font-size: 40px; line-height: 1; margin-bottom: 4px; }
+  .streak-num {
+    font-size: 56px; font-weight: 800; color: #81b64c;
+    line-height: 1; text-shadow: 0 0 24px rgba(129, 182, 76, 0.35);
+  }
+  .streak-label { color: #8a8784; font-size: 14px; margin-top: 8px; }
+
+  .btn-play {
+    display: block; width: 100%; padding: 18px;
+    font-size: 17px; font-weight: 700;
+    background: #81b64c;
+    color: #1a1a1a; border: none; border-radius: 16px;
+    cursor: pointer; margin-bottom: 16px;
+    transition: transform 0.1s, background 0.2s, opacity 0.2s;
+    box-shadow: 0 4px 16px rgba(129, 182, 76, 0.25);
+  }
+  .btn-play:hover:not(:disabled) { background: #8fc45a; }
+  .btn-play:active:not(:disabled) { transform: scale(0.97); background: #6fa23e; }
+  .btn-play:disabled {
+    background: #3d3a36; color: #6e6b67; cursor: default; box-shadow: none;
+  }
+
+  .calendar {
+    background: #312e2b;
+    border: 1px solid #3d3a36;
+    border-radius: 20px; padding: 20px; margin-bottom: 16px;
+  }
+  .cal-header {
+    display: flex; justify-content: space-between;
+    align-items: center; margin-bottom: 16px;
+  }
+  .cal-title { font-size: 16px; font-weight: 600; color: #e8e6e3; }
+  .cal-nav {
+    background: #3d3a36; border: none;
+    color: #e8e6e3; font-size: 18px; width: 32px; height: 32px;
+    border-radius: 8px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.2s;
+  }
+  .cal-nav:hover { background: #4a4642; }
+
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal-dow {
+    text-align: center; font-size: 11px; color: #6e6b67;
+    padding: 6px 0; font-weight: 600;
+  }
+  .cal-day {
+    aspect-ratio: 1; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 500;
+    background: #3d3a36; color: #8a8784;
+    position: relative;
+  }
+  .cal-day.played { background: #ffd700; color: #1a1a2e; font-weight: 700; }
+  .cal-day.frozen { background: #4fc3f7; color: #1a1a2e; font-weight: 700; }
+  .cal-day.future { background: transparent; color: #55524e; }
+  .cal-day.today { outline: 2px solid #e8e6e3; outline-offset: -2px; }
+  .cal-day.empty { background: transparent; }
+
+  .cal-day.admin-played-mark::after {
+    content: ''; position: absolute; top: 2px; right: 2px;
+    width: 6px; height: 6px; border-radius: 50%; background: #81b64c;
+    box-shadow: 0 0 0 1px #262421;
+  }
+  .cal-day.admin-skipped-mark::after {
+    content: ''; position: absolute; top: 2px; right: 2px;
+    width: 6px; height: 6px; border-radius: 50%; background: #f44336;
+    box-shadow: 0 0 0 1px #262421;
+  }
+  .cal-day.admin-frozen-mark::after {
+    content: ''; position: absolute; top: 2px; right: 2px;
+    width: 6px; height: 6px; border-radius: 50%; background: #00bcd4;
+    box-shadow: 0 0 0 1px #262421;
+  }
+
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 14px;
+    margin-top: 16px; padding-top: 16px;
+    border-top: 1px solid #3d3a36;
+    font-size: 12px; color: #8a8784;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-dot { width: 14px; height: 14px; border-radius: 4px; }
+
+  .info-card {
+    background: rgba(129, 182, 76, 0.1);
+    border: 1px solid rgba(129, 182, 76, 0.25);
+    border-radius: 12px; padding: 12px 16px;
+    font-size: 13px; color: #a8d47a; text-align: center;
+  }
+  .info-card.used {
+    background: #312e2b;
+    border-color: #3d3a36; color: #8a8784;
+  }
+  .msk-time { text-align: center; font-size: 11px; color: #6e6b67; margin-top: 12px; }
+
+  .admin-toggle {
+    display: block; width: 100%; padding: 12px; margin-top: 20px;
+    background: #312e2b;
+    border: 1px solid #3d3a36;
+    border-radius: 12px; color: #a8a5a2; cursor: pointer;
+    font-size: 14px; margin-bottom: 12px;
+    transition: background 0.2s, color 0.2s, border-color 0.2s;
+  }
+  .admin-toggle:hover { background: #3d3a36; }
+  .admin-toggle.active {
+    background: rgba(255, 100, 100, 0.1);
+    border-color: rgba(255, 100, 100, 0.3);
+    color: #f88;
+  }
+
+  .admin-panel {
+    background: #312e2b;
+    border: 1px solid #3d3a36;
+    border-radius: 16px; padding: 16px; margin-bottom: 16px;
+    display: none;
+  }
+  .admin-panel.open { display: block; }
+  .admin-title {
+    font-size: 14px; font-weight: 600; color: #f88; margin-bottom: 12px;
+  }
+  .admin-row {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+  }
+  .admin-row label { font-size: 13px; color: #8a8784; white-space: nowrap; }
+  .admin-date {
+    flex: 1; padding: 8px 12px; background: #262421;
+    border: 1px solid #3d3a36; border-radius: 8px;
+    color: #e8e6e3; font-size: 14px; color-scheme: dark;
+  }
+  .admin-actions {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    margin-bottom: 8px;
+  }
+  .admin-btn {
+    padding: 10px 8px; border: none; border-radius: 8px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: opacity 0.2s;
+  }
+  .admin-btn:hover { opacity: 0.85; }
+  .admin-played { background: #ffd700; color: #1a1a2e; }
+  .admin-skipped { background: #55524e; color: #e8e6e3; }
+  .admin-frozen { background: #4fc3f7; color: #1a1a2e; }
+  .admin-clear-day, .admin-reset-all {
+    display: block; width: 100%; margin-top: 6px;
+    background: #3d3a36; color: #a8a5a2;
+    border: 1px solid #4a4642;
+  }
+  .admin-clear-day:hover { background: #4a4642; }
+  .admin-reset-all { color: #f88; border-color: rgba(255, 100, 100, 0.3); }
+  .admin-reset-all:hover { background: rgba(255, 100, 100, 0.1); }
+  .admin-info {
+    margin-top: 10px; font-size: 12px; color: #8a8784; text-align: center;
+  }
+  .admin-hint {
+    margin-top: 8px; font-size: 11px; color: #6e6b67; text-align: center;
+    line-height: 1.4;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header"><h1>🎸 Гитарный трекер</h1></div>
+
+  <div class="streak-card">
+    <div class="streak-fire">🔥</div>
+    <div class="streak-num" id="streakNum">0</div>
+    <div class="streak-label" id="streakLabel">начни серию сегодня!</div>
+  </div>
+
+  <button class="btn-play" id="btnPlay">Я сыграл сегодня 🎸</button>
+
+  <div class="calendar">
+    <div class="cal-header">
+      <button class="cal-nav" id="prevMonth">‹</button>
+      <div class="cal-title" id="calTitle"></div>
+      <button class="cal-nav" id="nextMonth">›</button>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#3d3a36"></div>пропущен</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ffd700"></div>сыграно</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#4fc3f7"></div>заморозка</div>
+    </div>
+  </div>
+
+  <div class="info-card" id="freezeInfo"></div>
+  <div class="msk-time" id="mskTime"></div>
+
+  <button class="admin-toggle" id="adminToggle">🛠 Режим админа</button>
+  <div class="admin-panel" id="adminPanel">
+    <div class="admin-title">⏰ Машина времени</div>
+    <div class="admin-row">
+      <label>День:</label>
+      <input type="date" id="adminDate" class="admin-date">
+    </div>
+    <div class="admin-actions">
+      <button class="admin-btn admin-played" data-value="played">Сыграно</button>
+      <button class="admin-btn admin-skipped" data-value="skipped">Пропущено</button>
+      <button class="admin-btn admin-frozen" data-value="frozen">Заморозка</button>
+    </div>
+    <button class="admin-btn admin-clear-day" id="adminClearDay">Сбросить этот день</button>
+    <button class="admin-btn admin-reset-all" id="adminResetAll">🗑 Сбросить все админ-изменения</button>
+    <div class="admin-info" id="adminInfo">Админ-меток нет</div>
+    <div class="admin-hint">Выбери день и присвой ему значение — увидишь, как поведёт себя серия. Честная серия не тронута.</div>
+  </div>
+</div>
+
+<script>
+const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+function getMskNow() { return new Date(Date.now() + MSK_OFFSET_MS); }
+function formatKey(date) {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+function parseKey(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+function addDays(date, n) {
+  const d = new Date(date);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d;
+}
+function getWeekStart(date) {
+  const dow = date.getUTCDay() || 7;
+  return addDays(date, -(dow - 1));
+}
+
+const STORAGE_KEY = 'guitar-tracker-v1';
+function loadData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { played: [], adminMarked: {} };
+    const d = JSON.parse(raw);
+    return {
+      played: Array.isArray(d.played) ? d.played : [],
+      adminMarked: (d.adminMarked && typeof d.adminMarked === 'object') ? d.adminMarked : {}
+    };
+  } catch { return { played: [], adminMarked: {} }; }
+}
+function saveData(data) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+  catch (e) { console.error(e); }
+}
+
+function assignFreezes(playedSet, todayKey) {
+  const frozenSet = new Set();
+  if (playedSet.size === 0) return frozenSet;
+  const sortedPlayed = [...playedSet].sort();
+  const earliestDate = parseKey(sortedPlayed[0]);
+  const today = parseKey(todayKey);
+  let weekStart = getWeekStart(earliestDate);
+  while (weekStart < today) {
+    let hasPlayed = false;
+    let firstMissed = null;
+    for (let i = 0; i < 7; i++) {
+      const dayDate = addDays(weekStart, i);
+      if (dayDate < earliestDate) continue;
+      if (dayDate >= today) break;
+      const key = formatKey(dayDate);
+      if (playedSet.has(key)) hasPlayed = true;
+      else if (!firstMissed) firstMissed = key;
+    }
+    if (hasPlayed && firstMissed) frozenSet.add(firstMissed);
+    weekStart = addDays(weekStart, 7);
+  }
+  return frozenSet;
+}
+
+function getEffectiveState(data, todayKey) {
+  const playedSet = new Set(data.played);
+  const admin = data.adminMarked || {};
+
+  for (const [k, v] of Object.entries(admin)) {
+    if (v === 'played') playedSet.add(k);
+    else if (v === 'skipped' || v === 'frozen') playedSet.delete(k);
+  }
+
+  const frozenSet = assignFreezes(playedSet, todayKey);
+
+  for (const [k, v] of Object.entries(admin)) {
+    if (v === 'frozen') frozenSet.add(k);
+    else if (v === 'skipped') frozenSet.delete(k);
+  }
+
+  return { playedSet, frozenSet };
+}
+
+function computeStreak(playedSet, frozenSet, todayKey) {
+  let streak = 0;
+  let d = parseKey(todayKey);
+  for (let i = 0; i < 3650; i++) {
+    const key = formatKey(d);
+    const isToday = key === todayKey;
+    if (playedSet.has(key)) streak++;
+    else if (isToday) {}
+    else if (frozenSet.has(key)) {}
+    else break;
+    d = addDays(d, -1);
+  }
+  return streak;
+}
+
+let data = loadData();
+const now0 = getMskNow();
+let viewYear = now0.getUTCFullYear();
+let viewMonth = now0.getUTCMonth();
+let lastTodayKey = formatKey(now0);
+
+function render() {
+  const now = getMskNow();
+  const todayKey = formatKey(now);
+  const { playedSet, frozenSet } = getEffectiveState(data, todayKey);
+  const streak = computeStreak(playedSet, frozenSet, todayKey);
+
+  document.getElementById('streakNum').textContent = streak;
+  const label = document.getElementById('streakLabel');
+  if (streak === 0) label.textContent = 'начни серию сегодня!';
+  else if (streak === 1) label.textContent = 'день подряд';
+  else if (streak < 5) label.textContent = 'дня подряд';
+  else label.textContent = 'дней подряд';
+
+  const btn = document.getElementById('btnPlay');
+  if (playedSet.has(todayKey)) {
+    btn.disabled = true;
+    btn.textContent = '✅ Сегодня отмечено';
+  } else {
+    btn.disabled = false;
+    btn.textContent = 'Я сыграл сегодня 🎸';
+  }
+
+  const curWeekKey = formatKey(getWeekStart(now));
+  let usedThisWeek = false;
+  for (const fk of frozenSet) {
+    if (formatKey(getWeekStart(parseKey(fk))) === curWeekKey) {
+      usedThisWeek = true; break;
+    }
+  }
+  const fi = document.getElementById('freezeInfo');
+  if (usedThisWeek) {
+    fi.textContent = '❄️ Заморозка на этой неделе использована';
+    fi.className = 'info-card used';
+  } else {
+    fi.textContent = '❄️ Заморозка на этой неделе доступна';
+    fi.className = 'info-card';
+  }
+
+  const hh = String(now.getUTCHours()).padStart(2, '0');
+  const mm = String(now.getUTCMinutes()).padStart(2, '0');
+  document.getElementById('mskTime').textContent = `Время по МСК: ${hh}:${mm}`;
+
+  renderCalendar(playedSet, frozenSet, todayKey);
+  updateAdminInfo();
+  lastTodayKey = todayKey;
+}
+
+function renderCalendar(playedSet, frozenSet, todayKey) {
+  const months = ['Январь','Февраль','Март','Апрель','Май','Июнь',
+                  'Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+  document.getElementById('calTitle').textContent = `${months[viewMonth]} ${viewYear}`;
+
+  const grid = document.getElementById('calGrid');
+  grid.innerHTML = '';
+
+  for (const d of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']) {
+    const el = document.createElement('div');
+    el.className = 'cal-dow';
+    el.textContent = d;
+    grid.appendChild(el);
+  }
+
+  const firstDay = new Date(Date.UTC(viewYear, viewMonth, 1));
+  const firstDow = firstDay.getUTCDay() || 7;
+  for (let i = 1; i < firstDow; i++) {
+    const el = document.createElement('div');
+    el.className = 'cal-day empty';
+    grid.appendChild(el);
+  }
+
+  const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateKey = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const el = document.createElement('div');
+    el.className = 'cal-day';
+    el.textContent = day;
+
+    if (playedSet.has(dateKey)) el.classList.add('played');
+    else if (frozenSet.has(dateKey)) el.classList.add('frozen');
+    else if (dateKey > todayKey) el.classList.add('future');
+
+    if (dateKey === todayKey) el.classList.add('today');
+
+    const adminVal = (data.adminMarked || {})[dateKey];
+    if (adminVal) {
+      el.classList.add('admin-' + adminVal + '-mark');
+    }
+
+    grid.appendChild(el);
+  }
+}
+
+function updateAdminInfo() {
+  const count = Object.keys(data.adminMarked || {}).length;
+  document.getElementById('adminInfo').textContent = count > 0
+    ? `Активно админ-меток: ${count}`
+    : 'Админ-меток нет';
+}
+
+document.getElementById('btnPlay').addEventListener('click', () => {
+  const todayKey = formatKey(getMskNow());
+  if (!data.played.includes(todayKey)) {
+    data.played.push(todayKey);
+    saveData(data);
+    render();
+  }
+});
+
+document.getElementById('prevMonth').addEventListener('click', () => {
+  viewMonth--;
+  if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+  render();
+});
+
+document.getElementById('nextMonth').addEventListener('click', () => {
+  viewMonth++;
+  if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+  render();
+});
+
+document.getElementById('adminToggle').addEventListener('click', () => {
+  const panel = document.getElementById('adminPanel');
+  const toggle = document.getElementById('adminToggle');
+  const isOpen = panel.classList.toggle('open');
+  toggle.classList.toggle('active', isOpen);
+  toggle.textContent = isOpen ? '🛠 Режим админа: ВКЛ' : '🛠 Режим админа';
+});
+
+(function initAdminDate() {
+  const input = document.getElementById('adminDate');
+  const now = getMskNow();
+  const yesterday = addDays(now, -1);
+  input.value = formatKey(yesterday);
+  input.max = formatKey(yesterday);
+})();
+
+document.querySelectorAll('.admin-actions .admin-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const dateKey = document.getElementById('adminDate').value;
+    if (!dateKey) return;
+    const todayKey = formatKey(getMskNow());
+    if (dateKey >= todayKey) return;
+
+    const value = btn.dataset.value;
+    if (!data.adminMarked) data.adminMarked = {};
+    data.adminMarked[dateKey] = value;
+    saveData(data);
+
+    const [y, m] = dateKey.split('-').map(Number);
+    viewYear = y;
+    viewMonth = m - 1;
+
+    render();
+  });
+});
+
+document.getElementById('adminClearDay').addEventListener('click', () => {
+  const dateKey = document.getElementById('adminDate').value;
+  if (!dateKey) return;
+  if (data.adminMarked && data.adminMarked[dateKey]) {
+    delete data.adminMarked[dateKey];
+    saveData(data);
+    render();
+  }
+});
+
+document.getElementById('adminResetAll').addEventListener('click', () => {
+  data.adminMarked = {};
+  saveData(data);
+  render();
+});
+
+setInterval(() => {
+  const now = getMskNow();
+  const todayKey = formatKey(now);
+  if (todayKey !== lastTodayKey) {
+    render();
+  } else {
+    const hh = String(now.getUTCHours()).padStart(2, '0');
+    const mm = String(now.getUTCMinutes()).padStart(2, '0');
+    document.getElementById('mskTime').textContent = `Время по МСК: ${hh}:${mm}`;
+  }
+}, 30000);
+
+render();
+
+// ===== PWA: регистрация service worker =====
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then((reg) => console.log('SW зарегистрирован:', reg.scope))
+      .catch((err) => console.error('SW не зарегистрирован:', err));
+  });
+}
+</script>
+</body>
+</html>
