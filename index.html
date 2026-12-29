@@ -285,23 +285,7 @@
   <div class="info-card" id="freezeInfo"></div>
   <div class="msk-time" id="mskTime"></div>
 
-  <button class="admin-toggle" id="adminToggle" style="display:none;">🛠 Режим админа</button>
-  <div class="admin-panel" id="adminPanel">
-    <div class="admin-title">⏰ Машина времени</div>
-    <div class="admin-row">
-      <label>День:</label>
-      <input type="date" id="adminDate" class="admin-date">
-    </div>
-    <div class="admin-actions">
-      <button class="admin-btn admin-played" data-value="played">Сыграно</button>
-      <button class="admin-btn admin-skipped" data-value="skipped">Пропущено</button>
-      <button class="admin-btn admin-frozen" data-value="frozen">Заморозка</button>
-    </div>
-    <button class="admin-btn admin-clear-day" id="adminClearDay">Сбросить этот день</button>
-    <button class="admin-btn admin-reset-all" id="adminResetAll">🗑 Сбросить все админ-изменения</button>
-    <div class="admin-info" id="adminInfo">Админ-меток нет</div>
-    <div class="admin-hint">⚠️ Админ-метки локальные: они меняют только отображение и серию на этом устройстве, не синхронизируются в аккаунт и не меняют честные отметки. Сброс возвращает всё как было.</div>
-  </div>
+  <!-- Админ-UI отсутствует в разметке: создаётся через JS только для админа -->
 
   <div class="auth-modal" id="authModal" style="display:none;">
     <div class="auth-modal-content">
@@ -318,7 +302,6 @@
 
 <script>
 const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
-// Админ-доступ только для этого email
 const ADMIN_EMAIL = 'yagamilightkira003@gmail.com';
 
 function getMskNow() { return new Date(Date.now() + MSK_OFFSET_MS); }
@@ -371,7 +354,6 @@ function loadRemoteData() {
     .catch(err => { console.error('Ошибка загрузки:', err); return null; });
 }
 
-// В облако уходит ТОЛЬКО played. adminMarked — строго локальный.
 function saveRemoteData(data) {
   if (!currentUser) return Promise.resolve();
   return db.collection('users').doc(currentUser.uid).set({
@@ -380,7 +362,6 @@ function saveRemoteData(data) {
   }).catch(err => console.error('Ошибка сохранения:', err));
 }
 
-// При входе: played объединяем (union), adminMarked берём строго локальный.
 function mergeData(local, remote) {
   if (!remote) return local;
   const playedSet = new Set([...(local.played || []), ...(remote.played || [])]);
@@ -443,7 +424,6 @@ function assignFreezes(playedSet, todayKey) {
 
 function getEffectiveState(data, todayKey) {
   const playedSet = new Set(data.played);
-  // Админ-метки применяются ТОЛЬКО для админа
   const admin = isAdmin() ? (data.adminMarked || {}) : {};
 
   for (const [k, v] of Object.entries(admin)) {
@@ -582,8 +562,10 @@ function renderCalendar(playedSet, frozenSet, todayKey) {
 
 function updateAdminInfo() {
   if (!isAdmin()) return;
+  const infoEl = document.getElementById('adminInfo');
+  if (!infoEl) return;
   const count = Object.keys(data.adminMarked || {}).length;
-  document.getElementById('adminInfo').textContent = count > 0
+  infoEl.textContent = count > 0
     ? `Активно админ-меток: ${count} (локально)`
     : 'Админ-меток нет';
 }
@@ -619,62 +601,6 @@ document.getElementById('nextMonth').addEventListener('click', () => {
   render();
 });
 
-document.getElementById('adminToggle').addEventListener('click', () => {
-  if (!isAdmin()) return;
-  const panel = document.getElementById('adminPanel');
-  const toggle = document.getElementById('adminToggle');
-  const isOpen = panel.classList.toggle('open');
-  toggle.classList.toggle('active', isOpen);
-  toggle.textContent = isOpen ? '🛠 Режим админа: ВКЛ' : '🛠 Режим админа';
-});
-
-(function initAdminDate() {
-  const input = document.getElementById('adminDate');
-  const now = getMskNow();
-  const yesterday = addDays(now, -1);
-  input.value = formatKey(yesterday);
-  input.max = formatKey(yesterday);
-})();
-
-document.querySelectorAll('.admin-actions .admin-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (!isAdmin()) return;
-    const dateKey = document.getElementById('adminDate').value;
-    if (!dateKey) return;
-    const todayKey = formatKey(getMskNow());
-    if (dateKey >= todayKey) return;
-
-    const value = btn.dataset.value;
-    if (!data.adminMarked) data.adminMarked = {};
-    data.adminMarked[dateKey] = value;
-    saveData(data);
-
-    const [y, m] = dateKey.split('-').map(Number);
-    viewYear = y;
-    viewMonth = m - 1;
-
-    render();
-  });
-});
-
-document.getElementById('adminClearDay').addEventListener('click', () => {
-  if (!isAdmin()) return;
-  const dateKey = document.getElementById('adminDate').value;
-  if (!dateKey) return;
-  if (data.adminMarked && data.adminMarked[dateKey]) {
-    delete data.adminMarked[dateKey];
-    saveData(data);
-    render();
-  }
-});
-
-document.getElementById('adminResetAll').addEventListener('click', () => {
-  if (!isAdmin()) return;
-  data.adminMarked = {};
-  saveData(data);
-  render();
-});
-
 setInterval(() => {
   const now = getMskNow();
   const todayKey = formatKey(now);
@@ -689,13 +615,149 @@ setInterval(() => {
 
 render();
 
-// ===== PWA: регистрация service worker =====
+// ===== PWA =====
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js')
       .then((reg) => console.log('SW зарегистрирован:', reg.scope))
       .catch((err) => console.error('SW не зарегистрирован:', err));
   });
+}
+
+// ===== Админ-UI (создаётся только для админа, отсутствует в HTML) =====
+function buildAdminUI() {
+  if (document.getElementById('adminToggle')) return; // уже построено
+
+  const mskTime = document.getElementById('mskTime');
+
+  const toggle = document.createElement('button');
+  toggle.className = 'admin-toggle';
+  toggle.id = 'adminToggle';
+  toggle.textContent = '🛠 Режим админа';
+
+  const panel = document.createElement('div');
+  panel.className = 'admin-panel';
+  panel.id = 'adminPanel';
+
+  const title = document.createElement('div');
+  title.className = 'admin-title';
+  title.textContent = '⏰ Машина времени';
+  panel.appendChild(title);
+
+  const row = document.createElement('div');
+  row.className = 'admin-row';
+  const lbl = document.createElement('label');
+  lbl.textContent = 'День:';
+  const dateInput = document.createElement('input');
+  dateInput.type = 'date';
+  dateInput.id = 'adminDate';
+  dateInput.className = 'admin-date';
+  row.appendChild(lbl);
+  row.appendChild(dateInput);
+  panel.appendChild(row);
+
+  const actions = document.createElement('div');
+  actions.className = 'admin-actions';
+  const mkBtn = (cls, value, text) => {
+    const b = document.createElement('button');
+    b.className = 'admin-btn ' + cls;
+    b.dataset.value = value;
+    b.textContent = text;
+    return b;
+  };
+  actions.appendChild(mkBtn('admin-played', 'played', 'Сыграно'));
+  actions.appendChild(mkBtn('admin-skipped', 'skipped', 'Пропущено'));
+  actions.appendChild(mkBtn('admin-frozen', 'frozen', 'Заморозка'));
+  panel.appendChild(actions);
+
+  const clearDay = document.createElement('button');
+  clearDay.className = 'admin-btn admin-clear-day';
+  clearDay.id = 'adminClearDay';
+  clearDay.textContent = 'Сбросить этот день';
+  panel.appendChild(clearDay);
+
+  const resetAll = document.createElement('button');
+  resetAll.className = 'admin-btn admin-reset-all';
+  resetAll.id = 'adminResetAll';
+  resetAll.textContent = '🗑 Сбросить все админ-изменения';
+  panel.appendChild(resetAll);
+
+  const info = document.createElement('div');
+  info.className = 'admin-info';
+  info.id = 'adminInfo';
+  info.textContent = 'Админ-меток нет';
+  panel.appendChild(info);
+
+  const hint = document.createElement('div');
+  hint.className = 'admin-hint';
+  hint.textContent = '⚠️ Админ-метки локальные: они меняют только отображение и серию на этом устройстве, не синхронизируются в аккаунт и не меняют честные отметки. Сброс возвращает всё как было.';
+  panel.appendChild(hint);
+
+  // Вставляем сразу после mskTime
+  mskTime.parentNode.insertBefore(toggle, mskTime.nextSibling);
+  toggle.parentNode.insertBefore(panel, toggle.nextSibling);
+
+  // Слушатели
+  toggle.addEventListener('click', () => {
+    if (!isAdmin()) return;
+    const isOpen = panel.classList.toggle('open');
+    toggle.classList.toggle('active', isOpen);
+    toggle.textContent = isOpen ? '🛠 Режим админа: ВКЛ' : '🛠 Режим админа';
+  });
+
+  // Инициализация даты (вчера по МСК)
+  const now = getMskNow();
+  const yesterday = addDays(now, -1);
+  dateInput.value = formatKey(yesterday);
+  dateInput.max = formatKey(yesterday);
+
+  actions.querySelectorAll('.admin-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!isAdmin()) return;
+      const dateKey = document.getElementById('adminDate').value;
+      if (!dateKey) return;
+      const todayKey = formatKey(getMskNow());
+      if (dateKey >= todayKey) return;
+
+      const value = btn.dataset.value;
+      if (!data.adminMarked) data.adminMarked = {};
+      data.adminMarked[dateKey] = value;
+      saveData(data);
+
+      const [y, m] = dateKey.split('-').map(Number);
+      viewYear = y;
+      viewMonth = m - 1;
+
+      render();
+    });
+  });
+
+  clearDay.addEventListener('click', () => {
+    if (!isAdmin()) return;
+    const dateKey = document.getElementById('adminDate').value;
+    if (!dateKey) return;
+    if (data.adminMarked && data.adminMarked[dateKey]) {
+      delete data.adminMarked[dateKey];
+      saveData(data);
+      render();
+    }
+  });
+
+  resetAll.addEventListener('click', () => {
+    if (!isAdmin()) return;
+    data.adminMarked = {};
+    saveData(data);
+    render();
+  });
+
+  updateAdminInfo();
+}
+
+function removeAdminUI() {
+  const toggle = document.getElementById('adminToggle');
+  const panel = document.getElementById('adminPanel');
+  if (toggle) toggle.remove();
+  if (panel) panel.remove();
 }
 
 // ===== Аутентификация =====
@@ -716,19 +778,6 @@ function openAuthModal(mode) {
 
 function closeAuthModal() {
   document.getElementById('authModal').style.display = 'none';
-}
-
-function hideAdminUI() {
-  const toggle = document.getElementById('adminToggle');
-  const panel = document.getElementById('adminPanel');
-  toggle.style.display = 'none';
-  panel.classList.remove('open');
-  toggle.classList.remove('active');
-  toggle.textContent = '🛠 Режим админа';
-}
-
-function showAdminUI() {
-  document.getElementById('adminToggle').style.display = 'block';
 }
 
 document.getElementById('btnShowLogin').addEventListener('click', () => openAuthModal('login'));
@@ -779,12 +828,16 @@ auth.onAuthStateChanged(async (user) => {
     notLogged.style.display = 'none';
     logged.style.display = 'flex';
     document.getElementById('authEmail').textContent = user.email;
-    if (isAdmin()) showAdminUI(); else hideAdminUI();
+    if (isAdmin()) {
+      buildAdminUI();
+    } else {
+      removeAdminUI();
+    }
     await syncOnLogin();
   } else {
     notLogged.style.display = 'block';
     logged.style.display = 'none';
-    hideAdminUI();
+    removeAdminUI();
     render();
   }
 });
