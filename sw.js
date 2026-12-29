@@ -1,5 +1,5 @@
 // Меняй версию, когда обновляешь index.html/manifest — иначе SW отдаст старую копию
-const CACHE_NAME = 'guitar-tracker-v1';
+const CACHE_NAME = 'guitar-tracker-v2';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
