@@ -60,6 +60,20 @@
     background: #3d3a36; color: #6e6b67; cursor: default; box-shadow: none;
   }
 
+  .btn-undo {
+    display: block; width: 100%; padding: 12px;
+    font-size: 14px; font-weight: 600;
+    background: #312e2b;
+    color: #a8a5a2;
+    border: 1px solid #4a4642;
+    border-radius: 12px;
+    cursor: pointer;
+    margin-bottom: 16px;
+    transition: background 0.2s, color 0.2s;
+  }
+  .btn-undo:hover { background: #3d3a36; color: #e8e6e3; }
+  .btn-undo:active { transform: scale(0.97); }
+
   .calendar {
     background: #312e2b;
     border: 1px solid #3d3a36;
@@ -193,8 +207,11 @@
     margin-top: 10px; font-size: 12px; color: #8a8784; text-align: center;
   }
   .admin-hint {
-    margin-top: 8px; font-size: 11px; color: #6e6b67; text-align: center;
+    margin-top: 10px; font-size: 12px; color: #e0a96d; text-align: center;
     line-height: 1.4;
+    background: rgba(224, 169, 109, 0.08);
+    border: 1px solid rgba(224, 169, 109, 0.25);
+    border-radius: 8px; padding: 8px 10px;
   }
 
   /* ===== Авторизация ===== */
@@ -249,6 +266,7 @@
   </div>
 
   <button class="btn-play" id="btnPlay">Я сыграл сегодня 🎸</button>
+  <button class="btn-undo" id="btnUndo" style="display:none;">↩️ Отменить отметку за сегодня</button>
 
   <div class="calendar">
     <div class="cal-header">
@@ -282,7 +300,7 @@
     <button class="admin-btn admin-clear-day" id="adminClearDay">Сбросить этот день</button>
     <button class="admin-btn admin-reset-all" id="adminResetAll">🗑 Сбросить все админ-изменения</button>
     <div class="admin-info" id="adminInfo">Админ-меток нет</div>
-    <div class="admin-hint">Выбери день и присвой ему значение — увидишь, как поведёт себя серия. Честная серия не тронута.</div>
+    <div class="admin-hint">⚠️ Админ-метки локальные: они меняют только отображение и серию на этом устройстве, не синхронизируются в аккаунт и не меняют честные отметки. Сброс возвращает всё как было.</div>
   </div>
 
   <div class="auth-modal" id="authModal" style="display:none;">
@@ -346,20 +364,23 @@ function loadRemoteData() {
     .catch(err => { console.error('Ошибка загрузки:', err); return null; });
 }
 
+// В облако уходит ТОЛЬКО played. adminMarked — строго локальный.
 function saveRemoteData(data) {
   if (!currentUser) return Promise.resolve();
   return db.collection('users').doc(currentUser.uid).set({
     played: data.played || [],
-    adminMarked: data.adminMarked || {},
     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
   }).catch(err => console.error('Ошибка сохранения:', err));
 }
 
+// При входе: played объединяем (union), adminMarked берём строго локальный.
 function mergeData(local, remote) {
   if (!remote) return local;
   const playedSet = new Set([...(local.played || []), ...(remote.played || [])]);
-  const adminMarked = { ...(remote.adminMarked || {}), ...(local.adminMarked || {}) };
-  return { played: [...playedSet].sort(), adminMarked };
+  return {
+    played: [...playedSet].sort(),
+    adminMarked: local.adminMarked || {}
+  };
 }
 
 async function syncOnLogin() {
@@ -475,6 +496,9 @@ function render() {
     btn.textContent = 'Я сыграл сегодня 🎸';
   }
 
+  const btnUndo = document.getElementById('btnUndo');
+  btnUndo.style.display = data.played.includes(todayKey) ? 'block' : 'none';
+
   const curWeekKey = formatKey(getWeekStart(now));
   let usedThisWeek = false;
   for (const fk of frozenSet) {
@@ -548,7 +572,7 @@ function renderCalendar(playedSet, frozenSet, todayKey) {
 function updateAdminInfo() {
   const count = Object.keys(data.adminMarked || {}).length;
   document.getElementById('adminInfo').textContent = count > 0
-    ? `Активно админ-меток: ${count}`
+    ? `Активно админ-меток: ${count} (локально)`
     : 'Админ-меток нет';
 }
 
@@ -556,6 +580,16 @@ document.getElementById('btnPlay').addEventListener('click', () => {
   const todayKey = formatKey(getMskNow());
   if (!data.played.includes(todayKey)) {
     data.played.push(todayKey);
+    saveData(data);
+    render();
+  }
+});
+
+document.getElementById('btnUndo').addEventListener('click', () => {
+  const todayKey = formatKey(getMskNow());
+  const idx = data.played.indexOf(todayKey);
+  if (idx !== -1) {
+    data.played.splice(idx, 1);
     saveData(data);
     render();
   }
