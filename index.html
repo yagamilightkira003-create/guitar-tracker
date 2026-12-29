@@ -285,7 +285,7 @@
   <div class="info-card" id="freezeInfo"></div>
   <div class="msk-time" id="mskTime"></div>
 
-  <button class="admin-toggle" id="adminToggle">🛠 Режим админа</button>
+  <button class="admin-toggle" id="adminToggle" style="display:none;">🛠 Режим админа</button>
   <div class="admin-panel" id="adminPanel">
     <div class="admin-title">⏰ Машина времени</div>
     <div class="admin-row">
@@ -318,6 +318,8 @@
 
 <script>
 const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
+// Админ-доступ только для этого email
+const ADMIN_EMAIL = 'yagamilightkira003@gmail.com';
 
 function getMskNow() { return new Date(Date.now() + MSK_OFFSET_MS); }
 function formatKey(date) {
@@ -356,6 +358,11 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
 let currentUser = null;
+
+function isAdmin() {
+  return !!(currentUser && currentUser.email &&
+    currentUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
+}
 
 function loadRemoteData() {
   if (!currentUser) return Promise.resolve(null);
@@ -436,7 +443,8 @@ function assignFreezes(playedSet, todayKey) {
 
 function getEffectiveState(data, todayKey) {
   const playedSet = new Set(data.played);
-  const admin = data.adminMarked || {};
+  // Админ-метки применяются ТОЛЬКО для админа
+  const admin = isAdmin() ? (data.adminMarked || {}) : {};
 
   for (const [k, v] of Object.entries(admin)) {
     if (v === 'played') playedSet.add(k);
@@ -548,6 +556,7 @@ function renderCalendar(playedSet, frozenSet, todayKey) {
   }
 
   const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+  const adminShown = isAdmin();
   for (let day = 1; day <= daysInMonth; day++) {
     const dateKey = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     const el = document.createElement('div');
@@ -560,9 +569,11 @@ function renderCalendar(playedSet, frozenSet, todayKey) {
 
     if (dateKey === todayKey) el.classList.add('today');
 
-    const adminVal = (data.adminMarked || {})[dateKey];
-    if (adminVal) {
-      el.classList.add('admin-' + adminVal + '-mark');
+    if (adminShown) {
+      const adminVal = (data.adminMarked || {})[dateKey];
+      if (adminVal) {
+        el.classList.add('admin-' + adminVal + '-mark');
+      }
     }
 
     grid.appendChild(el);
@@ -570,6 +581,7 @@ function renderCalendar(playedSet, frozenSet, todayKey) {
 }
 
 function updateAdminInfo() {
+  if (!isAdmin()) return;
   const count = Object.keys(data.adminMarked || {}).length;
   document.getElementById('adminInfo').textContent = count > 0
     ? `Активно админ-меток: ${count} (локально)`
@@ -608,6 +620,7 @@ document.getElementById('nextMonth').addEventListener('click', () => {
 });
 
 document.getElementById('adminToggle').addEventListener('click', () => {
+  if (!isAdmin()) return;
   const panel = document.getElementById('adminPanel');
   const toggle = document.getElementById('adminToggle');
   const isOpen = panel.classList.toggle('open');
@@ -625,6 +638,7 @@ document.getElementById('adminToggle').addEventListener('click', () => {
 
 document.querySelectorAll('.admin-actions .admin-btn').forEach(btn => {
   btn.addEventListener('click', () => {
+    if (!isAdmin()) return;
     const dateKey = document.getElementById('adminDate').value;
     if (!dateKey) return;
     const todayKey = formatKey(getMskNow());
@@ -644,6 +658,7 @@ document.querySelectorAll('.admin-actions .admin-btn').forEach(btn => {
 });
 
 document.getElementById('adminClearDay').addEventListener('click', () => {
+  if (!isAdmin()) return;
   const dateKey = document.getElementById('adminDate').value;
   if (!dateKey) return;
   if (data.adminMarked && data.adminMarked[dateKey]) {
@@ -654,6 +669,7 @@ document.getElementById('adminClearDay').addEventListener('click', () => {
 });
 
 document.getElementById('adminResetAll').addEventListener('click', () => {
+  if (!isAdmin()) return;
   data.adminMarked = {};
   saveData(data);
   render();
@@ -700,6 +716,19 @@ function openAuthModal(mode) {
 
 function closeAuthModal() {
   document.getElementById('authModal').style.display = 'none';
+}
+
+function hideAdminUI() {
+  const toggle = document.getElementById('adminToggle');
+  const panel = document.getElementById('adminPanel');
+  toggle.style.display = 'none';
+  panel.classList.remove('open');
+  toggle.classList.remove('active');
+  toggle.textContent = '🛠 Режим админа';
+}
+
+function showAdminUI() {
+  document.getElementById('adminToggle').style.display = 'block';
 }
 
 document.getElementById('btnShowLogin').addEventListener('click', () => openAuthModal('login'));
@@ -750,10 +779,12 @@ auth.onAuthStateChanged(async (user) => {
     notLogged.style.display = 'none';
     logged.style.display = 'flex';
     document.getElementById('authEmail').textContent = user.email;
+    if (isAdmin()) showAdminUI(); else hideAdminUI();
     await syncOnLogin();
   } else {
     notLogged.style.display = 'block';
     logged.style.display = 'none';
+    hideAdminUI();
     render();
   }
 });
