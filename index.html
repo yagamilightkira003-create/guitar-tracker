@@ -286,7 +286,6 @@
     word-break: break-all; max-width: 260px; }
   .account-row:last-of-type { border-bottom: none; }
 
-  /* ===== Адаптив для ПК ===== */
   @media (min-width: 768px) {
     .app { max-width: 960px; }
     .header { margin-bottom: 24px; }
@@ -351,7 +350,6 @@
 
   <div id="adminHost"></div>
 
-  <!-- Модалка входа/регистрации -->
   <div class="auth-modal" id="authModal" style="display:none;">
     <div class="auth-modal-content">
       <h3 id="authModalTitle">Вход</h3>
@@ -365,7 +363,6 @@
     </div>
   </div>
 
-  <!-- Модалка переноса -->
   <div class="auth-modal" id="transferModal" style="display:none;">
     <div class="auth-modal-content">
       <h3>Перенести прогресс?</h3>
@@ -375,7 +372,6 @@
     </div>
   </div>
 
-  <!-- Карточка аккаунта -->
   <div class="auth-modal" id="accountModal" style="display:none;">
     <div class="auth-modal-content account-modal-content">
       <h3>Аккаунт</h3>
@@ -408,7 +404,6 @@
     </div>
   </div>
 
-  <!-- Модалка смены пароля -->
   <div class="auth-modal" id="passwordModal" style="display:none;">
     <div class="auth-modal-content password-modal-content">
       <h3>Смена пароля</h3>
@@ -447,7 +442,6 @@ function getWeekStart(date) {
   return addDays(date, -(dow - 1));
 }
 
-// ===== Хранилище: по UID + гость =====
 const LEGACY_KEY = 'guitar-tracker-v1';
 const GUEST_KEY = 'guitar-tracker-v1:guest';
 const UID_PREFIX = 'guitar-tracker-v1:';
@@ -494,7 +488,6 @@ function saveData(data) {
   }
 }
 
-// ===== Firebase =====
 const firebaseConfig = {
   apiKey: "AIzaSyDBOC2W1pxX6DHQ3lGYuvB6Xq2yUDSAw-w",
   authDomain: "guitar-tracker-2eeb9.firebaseapp.com",
@@ -534,13 +527,16 @@ function saveRemoteData(data) {
     .catch(err => console.error('Ошибка сохранения:', err));
 }
 
+// FIX v2.8: облачное имя имеет приоритет — аккаунт источник правды
 function mergeData(local, remote) {
   if (!remote) return local;
   const playedSet = new Set([...(local.played || []), ...(remote.played || [])]);
+  const remoteName = (typeof remote.name === 'string') ? remote.name.trim() : '';
+  const localName = (typeof local.name === 'string') ? local.name.trim() : '';
   return {
     played: [...playedSet].sort(),
     adminMarked: local.adminMarked || {},
-    name: local.name || remote.name || ''
+    name: remoteName || localName
   };
 }
 
@@ -638,7 +634,6 @@ function computeBestStreak(playedSet, frozenSet, todayKey) {
       cur++;
       if (cur > best) best = cur;
     } else if (frozenSet.has(key)) {
-      // заморозка — серия не растёт, но и не рвётся
     } else {
       cur = 0;
     }
@@ -833,7 +828,6 @@ setInterval(() => {
 
 render();
 
-// ===== PWA =====
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js')
@@ -842,7 +836,6 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
 }
 
-// ===== Админ-UI (создаётся только для админа) =====
 function buildAdminUI() {
   if (document.getElementById('adminToggle')) return;
   const host = document.getElementById('adminHost') || document.querySelector('.app');
@@ -971,7 +964,6 @@ function removeAdminUI() {
   if (panel) panel.remove();
 }
 
-// ===== Карточка аккаунта =====
 function openAccountModal() {
   if (!currentUser || !authReady) return;
   const nameInput = document.getElementById('accountNameInput');
@@ -999,21 +991,29 @@ function closeAccountModal() {
 document.getElementById('btnProfile').addEventListener('click', openAccountModal);
 document.getElementById('accountClose').addEventListener('click', closeAccountModal);
 
-document.getElementById('accountNameSave').addEventListener('click', () => {
+// FIX v2.8: явное сохранение имени в Firestore с обратной связью
+document.getElementById('accountNameSave').addEventListener('click', async () => {
   const newName = document.getElementById('accountNameInput').value.trim();
   const errEl = document.getElementById('accountNameError');
   if (!newName) { errEl.textContent = 'Введи имя'; return; }
+  if (!currentUser) { errEl.textContent = 'Не залогинен'; return; }
   errEl.textContent = '';
+  errEl.style.color = '#f88';
   data.name = newName;
-  saveData(data);
+  saveByKey(storageKey(), data);
   render();
-  const btn = document.getElementById('accountNameSave');
-  const oldText = btn.textContent;
-  btn.textContent = 'Сохранено ✓';
-  setTimeout(() => { btn.textContent = oldText; }, 1200);
+  try {
+    await db.collection('users').doc(currentUser.uid).set({ name: newName }, { merge: true });
+    const btn = document.getElementById('accountNameSave');
+    const oldText = btn.textContent;
+    btn.textContent = 'Сохранено ✓';
+    setTimeout(() => { btn.textContent = oldText; }, 1200);
+  } catch (e) {
+    errEl.textContent = 'Не удалось сохранить в облако — попробуй ещё раз';
+    console.error('Ошибка сохранения имени:', e);
+  }
 });
 
-// ===== Смена пароля =====
 document.getElementById('btnChangePassword').addEventListener('click', () => {
   closeAccountModal();
   document.getElementById('pwdOld').value = '';
@@ -1079,7 +1079,6 @@ document.getElementById('pwdSubmit').addEventListener('click', async () => {
   }
 });
 
-// ===== Аутентификация =====
 let authMode = 'login';
 
 function openAuthModal(mode) {
@@ -1141,13 +1140,11 @@ document.getElementById('authSubmitBtn').addEventListener('click', async () => {
       if (!name) { errEl.textContent = 'Введи имя'; return; }
       const cred = await auth.createUserWithEmailAndPassword(email, password);
       const newUid = cred.user.uid;
-      // Сразу пишем имя в localStorage этого UID и в Firestore — без глобальных переменных
       const newData = { played: [], adminMarked: {}, name };
       saveByKey(UID_PREFIX + newUid, newData);
       try {
         await db.collection('users').doc(newUid).set({ played: [], name }, { merge: true });
       } catch (e) { console.error(e); }
-      // Принудительно обновляем состояние в памяти
       if (auth.currentUser && auth.currentUser.uid === newUid) {
         data = newData;
         authReady = true;
@@ -1192,7 +1189,11 @@ auth.onAuthStateChanged(async (user) => {
       if (myGen !== authGen) return;
 
       if (remote) {
+        const beforeName = base.name;
         base = mergeData(base, { played: remote.played || [], name: remote.name });
+        if (remote.name && remote.name !== beforeName) {
+          console.log('[sync] имя из облака:', JSON.stringify(beforeName), '→', JSON.stringify(remote.name));
+        }
       }
       data = base;
       saveByKey(uidKey, data);
