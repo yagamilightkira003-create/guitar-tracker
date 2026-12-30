@@ -564,26 +564,36 @@ function askTransfer(guestCount, accountCount) {
   });
 }
 
+// FIX v2.9: заморозка привязана к активной серии, а не к календарной неделе.
+// Идём от первого сыгранного до вчера. Если серия активна (был сыгранный день до этого)
+// и в этой календарной неделе заморозка ещё не использована — замораживаем первый пропущенный.
 function assignFreezes(playedSet, todayKey) {
   const frozenSet = new Set();
   if (playedSet.size === 0) return frozenSet;
   const sortedPlayed = [...playedSet].sort();
   const earliestDate = parseKey(sortedPlayed[0]);
   const today = parseKey(todayKey);
-  let weekStart = getWeekStart(earliestDate);
-  while (weekStart < today) {
-    let hasPlayed = false;
-    let firstMissed = null;
-    for (let i = 0; i < 7; i++) {
-      const dayDate = addDays(weekStart, i);
-      if (dayDate < earliestDate) continue;
-      if (dayDate >= today) break;
-      const key = formatKey(dayDate);
-      if (playedSet.has(key)) hasPlayed = true;
-      else if (!firstMissed) firstMissed = key;
+
+  let streakActive = false;
+  let weekKey = null;
+  let weekFreezeUsed = false;
+
+  for (let d = new Date(earliestDate); d < today; d = addDays(d, 1)) {
+    const key = formatKey(d);
+    const wsKey = formatKey(getWeekStart(d));
+    if (wsKey !== weekKey) {
+      weekKey = wsKey;
+      weekFreezeUsed = false;
     }
-    if (hasPlayed && firstMissed) frozenSet.add(firstMissed);
-    weekStart = addDays(weekStart, 7);
+
+    if (playedSet.has(key)) {
+      streakActive = true;
+    } else if (streakActive && !weekFreezeUsed) {
+      frozenSet.add(key);
+      weekFreezeUsed = true;
+    } else {
+      streakActive = false;
+    }
   }
   return frozenSet;
 }
