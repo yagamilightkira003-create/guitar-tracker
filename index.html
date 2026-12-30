@@ -108,12 +108,14 @@
     display: flex; align-items: center; justify-content: center;
     font-size: 13px; font-weight: 500; background: #3d3a36;
     color: #8a8784; position: relative;
+    cursor: pointer; transition: filter 0.15s;
   }
+  .cal-day:hover:not(.empty) { filter: brightness(1.25); }
   .cal-day.played { background: #ffd700; color: #1a1a2e; font-weight: 700; }
   .cal-day.frozen { background: #4fc3f7; color: #1a1a2e; font-weight: 700; }
   .cal-day.future { background: transparent; color: #55524e; }
   .cal-day.today { outline: 2px solid #e8e6e3; outline-offset: -2px; }
-  .cal-day.empty { background: transparent; }
+  .cal-day.empty { background: transparent; cursor: default; }
 
   .cal-day.admin-played-mark::after {
     content: ''; position: absolute; top: 2px; right: 2px;
@@ -389,6 +391,19 @@
   }
   .timer-info { text-align: center; font-size: 12px; color: #8a8784; margin-bottom: 16px; }
 
+  /* ===== Модалка дня ===== */
+  .day-modal-rows { margin-bottom: 16px; }
+  .day-modal-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 0; border-bottom: 1px solid #3d3a36;
+    gap: 12px; font-size: 14px; color: #a8a5a2;
+  }
+  .day-modal-row:last-child { border-bottom: none; }
+  .day-modal-row b {
+    color: #e8e6e3; font-size: 16px; text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
   @media (min-width: 768px) {
     .app { max-width: 960px; }
     .header { margin-bottom: 18px; }
@@ -629,6 +644,19 @@
       <button class="auth-cancel" id="verifyLogout">Выйти</button>
     </div>
   </div>
+
+  <!-- Модалка дня -->
+  <div class="auth-modal" id="dayModal" style="display:none;">
+    <div class="auth-modal-content">
+      <h3 id="dayModalTitle">День</h3>
+      <div class="day-modal-rows">
+        <div class="day-modal-row"><span>Статус</span><b id="dayModalStatus">—</b></div>
+        <div class="day-modal-row"><span>Время игры</span><b id="dayModalTime">—</b></div>
+        <div class="day-modal-row" id="dayModalAdminRow" style="display:none;"><span>Админ-метка</span><b id="dayModalAdmin">—</b></div>
+      </div>
+      <button class="auth-submit" id="dayModalClose">Закрыть</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -662,6 +690,12 @@ function formatDuration(sec) {
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
   return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+function formatDateRu(dateKey) {
+  const parts = dateKey.split('-').map(Number);
+  const d = parts[2], m = parts[1], y = parts[0];
+  return d + ' ' + (MONTHS_GEN[m - 1] || '') + ' ' + y;
 }
 
 function getTimer() {
@@ -739,6 +773,7 @@ let currentUser = null;
 let authReady = false;
 let authGen = 0;
 let currentTab = 'tracker';
+let currentDayModalKey = null;
 
 function isAdmin() {
   return !!(currentUser && currentUser.email &&
@@ -1025,6 +1060,7 @@ function render() {
   renderProfile();
   updateTimerDisplays();
   updateTimerModalUI();
+  if (currentDayModalKey) updateDayModal();
   lastTodayKey = todayKey;
 }
 
@@ -1058,6 +1094,7 @@ function renderCalendar(playedSet, frozenSet, todayKey) {
     const el = document.createElement('div');
     el.className = 'cal-day';
     el.textContent = day;
+    el.dataset.dateKey = dateKey;
 
     if (playedSet.has(dateKey)) el.classList.add('played');
     else if (frozenSet.has(dateKey)) el.classList.add('frozen');
@@ -1069,6 +1106,9 @@ function renderCalendar(playedSet, frozenSet, todayKey) {
       const adminVal = (data.adminMarked || {})[dateKey];
       if (adminVal) el.classList.add('admin-' + adminVal + '-mark');
     }
+
+    el.addEventListener('click', () => openDayModal(dateKey));
+
     grid.appendChild(el);
   }
 }
@@ -1099,6 +1139,69 @@ function updateAdminInfo() {
     }
   }
 }
+
+// ===== Модалка дня =====
+function getDayStatus(dateKey, playedSet, frozenSet, todayKey) {
+  if (playedSet.has(dateKey)) return { text: 'Сыграно', color: '#ffd700' };
+  if (frozenSet.has(dateKey)) return { text: 'Заморозка', color: '#4fc3f7' };
+  if (dateKey > todayKey) return { text: 'Будущее', color: '#55524e' };
+  if (dateKey === todayKey) return { text: 'Сегодня, ещё не отмечено', color: '#8a8784' };
+  return { text: 'Пропущено', color: '#8a8784' };
+}
+
+function openDayModal(dateKey) {
+  currentDayModalKey = dateKey;
+  updateDayModal();
+  const modal = document.getElementById('dayModal');
+  if (modal) modal.style.display = 'flex';
+}
+
+function closeDayModal() {
+  currentDayModalKey = null;
+  const modal = document.getElementById('dayModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function updateDayModal() {
+  if (!currentDayModalKey) return;
+  const dateKey = currentDayModalKey;
+  const now = getMskNow();
+  const todayKey = formatKey(now);
+  const { playedSet, frozenSet } = getEffectiveState(data, todayKey);
+
+  const titleEl = document.getElementById('dayModalTitle');
+  if (titleEl) titleEl.textContent = formatDateRu(dateKey);
+
+  const status = getDayStatus(dateKey, playedSet, frozenSet, todayKey);
+  const statusEl = document.getElementById('dayModalStatus');
+  if (statusEl) {
+    statusEl.textContent = status.text;
+    statusEl.style.color = status.color;
+  }
+
+  const timeSec = (data.timeByDay && data.timeByDay[dateKey]) || 0;
+  let timeText;
+  if (timeSec > 0) timeText = formatDuration(timeSec);
+  else if (playedSet.has(dateKey)) timeText = '00:00:00 (без таймера)';
+  else timeText = '—';
+  const timeEl = document.getElementById('dayModalTime');
+  if (timeEl) timeEl.textContent = timeText;
+
+  const adminRow = document.getElementById('dayModalAdminRow');
+  const adminVal = (data.adminMarked || {})[dateKey];
+  if (adminRow && isAdmin() && adminVal) {
+    const map = { played: 'Сыграно', skipped: 'Пропущено', frozen: 'Заморозка' };
+    document.getElementById('dayModalAdmin').textContent = map[adminVal] || adminVal;
+    adminRow.style.display = 'flex';
+  } else if (adminRow) {
+    adminRow.style.display = 'none';
+  }
+}
+
+document.getElementById('dayModalClose').addEventListener('click', closeDayModal);
+document.getElementById('dayModal').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('dayModal')) closeDayModal();
+});
 
 document.getElementById('tabTracker').addEventListener('click', () => switchTab('tracker'));
 document.getElementById('tabProfile').addEventListener('click', () => switchTab('profile'));
@@ -1256,7 +1359,6 @@ document.querySelectorAll('.timer-preset-btn').forEach(btn => {
   });
 });
 
-// FIX v2.20: делегирование клика по "Старт" + надёжное чтение полей
 document.addEventListener('click', (ev) => {
   const btn = ev.target && ev.target.closest ? ev.target.closest('#timerStartBtn') : null;
   if (!btn) return;
