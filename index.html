@@ -196,34 +196,38 @@
   }
   .profile-left {
     display: flex;
-    align-items: flex-start;
-    gap: 16px;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
   }
   .avatar-box {
-    width: 88px;
-    height: 88px;
+    width: 120px;
+    height: 120px;
     flex-shrink: 0;
     background: #262421;
     border: 2px solid #4a4642;
-    border-radius: 14px;
+    border-radius: 18px;
     display: flex;
     align-items: center;
     justify-content: center;
     color: #8a8784;
   }
-  .avatar-box svg { width: 56px; height: 56px; }
+  .avatar-box svg { width: 80px; height: 80px; }
   .profile-meta {
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    align-items: center;
     gap: 6px;
     font-size: 13px;
     color: #a8a5a2;
     min-width: 0;
+    width: 100%;
   }
   .profile-meta-line {
     display: flex;
     flex-wrap: wrap;
+    justify-content: center;
     gap: 4px;
     word-break: break-word;
   }
@@ -457,10 +461,11 @@
       flex-direction: row;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 24px;
+      gap: 32px;
     }
     .profile-left {
       flex: 0 0 auto;
+      min-width: 240px;
     }
     .profile-right {
       flex: 1;
@@ -492,13 +497,11 @@
     </div>
   </div>
 
-  <!-- Табы -->
   <div class="tabs">
     <button class="tab-btn active" id="tabTracker">🎸 Трекер</button>
     <button class="tab-btn" id="tabProfile">👤 Профиль</button>
   </div>
 
-  <!-- Вкладка: Трекер -->
   <div id="view-tracker">
     <div class="main-grid">
       <div class="col-main">
@@ -533,7 +536,6 @@
     </div>
   </div>
 
-  <!-- Вкладка: Профиль -->
   <div id="view-profile" style="display:none;">
     <div id="profileNotLogged" class="profile-not-logged" style="display:none;">
       <p>Войдите в аккаунт, чтобы открыть профиль, смотреть статистику и синхронизировать прогресс.</p>
@@ -592,7 +594,6 @@
 
   <div id="adminHost"></div>
 
-  <!-- Модалка входа/регистрации -->
   <div class="auth-modal" id="authModal" style="display:none;">
     <div class="auth-modal-content">
       <h3 id="authModalTitle">Вход</h3>
@@ -607,7 +608,6 @@
     </div>
   </div>
 
-  <!-- Модалка переноса -->
   <div class="auth-modal" id="transferModal" style="display:none;">
     <div class="auth-modal-content">
       <h3>Перенести прогресс?</h3>
@@ -617,7 +617,6 @@
     </div>
   </div>
 
-  <!-- Модалка настроек аккаунта (имя + пароль) -->
   <div class="auth-modal" id="settingsModal" style="display:none;">
     <div class="auth-modal-content settings-modal-content">
       <h3>Настройки аккаунта</h3>
@@ -644,7 +643,6 @@
     </div>
   </div>
 
-  <!-- Экран подтверждения email -->
   <div class="auth-modal verify-modal" id="verifyModal" style="display:none;">
     <div class="auth-modal-content">
       <h3>📧 Подтверди почту</h3>
@@ -1269,7 +1267,6 @@ function removeAdminUI() {
   if (panel) panel.remove();
 }
 
-// ===== Настройки аккаунта =====
 function openSettingsModal() {
   if (!currentUser || !authReady) return;
   document.getElementById('accountNameInput').value = data.name || '';
@@ -1360,7 +1357,6 @@ document.getElementById('pwdSubmit').addEventListener('click', async () => {
   }
 });
 
-// ===== Верификация email =====
 let emailVerificationPending = false;
 let verifyPollTimer = null;
 let verifyAutoSentThisSession = false;
@@ -1467,7 +1463,6 @@ document.getElementById('verifyLogout').addEventListener('click', () => {
   auth.signOut();
 });
 
-// ===== Основная аутентификация =====
 let authMode = 'login';
 
 function openAuthModal(mode) {
