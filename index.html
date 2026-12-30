@@ -216,14 +216,24 @@
 
   /* ===== Авторизация ===== */
   .auth-bar { display: flex; justify-content: center; align-items: center;
-    gap: 8px; margin-bottom: 12px; font-size: 13px; }
+    flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 13px; }
   .auth-btn { background: #3d3a36; color: #e8e6e3; border: 1px solid #4a4642;
     border-radius: 8px; padding: 8px 14px; font-size: 13px; cursor: pointer;
     transition: background 0.2s; }
   .auth-btn:hover { background: #4a4642; }
-  .auth-email { color: #8a8784; max-width: 160px; overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap; }
   .auth-btn-logout { color: #f88; border-color: rgba(255,100,100,0.3); }
+
+  .profile-btn {
+    display: flex; align-items: center; gap: 6px;
+    background: #3d3a36; color: #e8e6e3;
+    border: 1px solid #4a4642; border-radius: 8px;
+    padding: 8px 14px; font-size: 13px; cursor: pointer;
+    transition: background 0.2s; max-width: 220px;
+  }
+  .profile-btn:hover { background: #4a4642; }
+  .profile-icon { font-size: 14px; }
+  .profile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
   .auth-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.7);
     display: flex; align-items: center; justify-content: center; z-index: 1000; }
   .auth-modal-content { background: #312e2b; border: 1px solid #3d3a36;
@@ -245,58 +255,99 @@
   .auth-switch:hover, .auth-cancel:hover { color: #e8e6e3; }
   .transfer-text { color: #a8a5a2; font-size: 13px; text-align: center;
     margin-bottom: 16px; line-height: 1.45; }
+
+  /* ===== Карточка аккаунта ===== */
+  .account-field { margin-bottom: 16px; }
+  .account-label {
+    display: block; font-size: 12px; color: #8a8784;
+    margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .account-name-row { display: flex; gap: 8px; align-items: stretch; }
+  .account-name-row .auth-input { flex: 1; margin-bottom: 0; }
+  .account-save-btn {
+    padding: 10px 16px; background: #81b64c; color: #1a1a1a;
+    border: none; border-radius: 8px; font-size: 13px; font-weight: 700;
+    cursor: pointer; white-space: nowrap;
+  }
+  .account-save-btn:hover { background: #8fc45a; }
+  .account-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 0; border-bottom: 1px solid #3d3a36;
+  }
+  .account-row .account-label { margin-bottom: 0; }
+  .account-value { font-size: 16px; font-weight: 700; color: #e8e6e3; }
+  .account-row:last-of-type { border-bottom: none; }
+
+  /* ===== Адаптив для ПК ===== */
+  @media (min-width: 768px) {
+    .app { max-width: 960px; }
+    .header { margin-bottom: 24px; }
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+  }
 </style>
 </head>
 <body>
 <div class="app">
-  <div class="header"><h1>🎸 Гитарный трекер</h1></div>
-
-  <div class="auth-bar">
-    <div id="authNotLogged">
-      <button class="auth-btn" id="btnShowLogin">Войти в аккаунт</button>
-    </div>
-    <div id="authLogged" style="display:none; align-items:center; gap:8px;">
-      <span class="auth-email" id="authEmail"></span>
-      <button class="auth-btn auth-btn-logout" id="btnLogout">Выйти</button>
-    </div>
-  </div>
-
-  <div class="streak-card">
-    <div class="streak-fire">🔥</div>
-    <div class="streak-num" id="streakNum">0</div>
-    <div class="streak-label" id="streakLabel">начни серию сегодня!</div>
-  </div>
-
-  <button class="btn-play" id="btnPlay">Я сыграл сегодня 🎸</button>
-  <button class="btn-undo" id="btnUndo" style="display:none;">↩️ Отменить отметку за сегодня</button>
-
-  <div class="calendar">
-    <div class="cal-header">
-      <button class="cal-nav" id="prevMonth">‹</button>
-      <div class="cal-title" id="calTitle"></div>
-      <button class="cal-nav" id="nextMonth">›</button>
-    </div>
-    <div class="cal-grid" id="calGrid"></div>
-    <div class="legend">
-      <div class="legend-item"><div class="legend-dot" style="background:#3d3a36"></div>пропущен</div>
-      <div class="legend-item"><div class="legend-dot" style="background:#ffd700"></div>сыграно</div>
-      <div class="legend-item"><div class="legend-dot" style="background:#4fc3f7"></div>заморозка</div>
+  <div class="header">
+    <h1>🎸 Гитарный трекер</h1>
+    <div class="auth-bar">
+      <div id="authNotLogged">
+        <button class="auth-btn" id="btnShowLogin">Войти в аккаунт</button>
+      </div>
+      <div id="authLogged" style="display:none; align-items:center; gap:8px;">
+        <button class="profile-btn" id="btnProfile">
+          <span class="profile-icon">👤</span>
+          <span class="profile-name" id="profileBtnName"></span>
+        </button>
+        <button class="auth-btn auth-btn-logout" id="btnLogout">Выйти</button>
+      </div>
     </div>
   </div>
 
-  <div class="info-card" id="freezeInfo"></div>
-  <div class="msk-time" id="mskTime"></div>
+  <div class="main-grid">
+    <div class="col-main">
+      <div class="streak-card">
+        <div class="streak-fire">🔥</div>
+        <div class="streak-num" id="streakNum">0</div>
+        <div class="streak-label" id="streakLabel">начни серию сегодня!</div>
+      </div>
 
-  <div id="accountTools" style="display:none; margin-top: 16px;">
-    <div class="info-card used" id="accountInfo" style="margin-bottom: 8px;"></div>
-    <button class="btn-undo" id="btnCleanCloud" style="margin-bottom: 0;">🧹 Очистить облако этого аккаунта</button>
+      <button class="btn-play" id="btnPlay">Я сыграл сегодня 🎸</button>
+      <button class="btn-undo" id="btnUndo" style="display:none;">↩️ Отменить отметку за сегодня</button>
+
+      <div class="info-card" id="freezeInfo"></div>
+      <div class="msk-time" id="mskTime"></div>
+    </div>
+
+    <div class="col-cal">
+      <div class="calendar">
+        <div class="cal-header">
+          <button class="cal-nav" id="prevMonth">‹</button>
+          <div class="cal-title" id="calTitle"></div>
+          <button class="cal-nav" id="nextMonth">›</button>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-dot" style="background:#3d3a36"></div>пропущен</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#ffd700"></div>сыграно</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#4fc3f7"></div>заморозка</div>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <!-- Админ-UI отсутствует в разметке: создаётся через JS только для админа -->
+  <div id="adminHost"></div>
 
+  <!-- Модалка входа/регистрации -->
   <div class="auth-modal" id="authModal" style="display:none;">
     <div class="auth-modal-content">
       <h3 id="authModalTitle">Вход</h3>
+      <input type="text" id="authInputName" class="auth-input" placeholder="Имя (видно в профиле)" style="display:none;">
       <input type="email" id="authInputEmail" class="auth-input" placeholder="Email">
       <input type="password" id="authInputPassword" class="auth-input" placeholder="Пароль (мин. 6 символов)">
       <div class="auth-error" id="authError"></div>
@@ -306,12 +357,41 @@
     </div>
   </div>
 
+  <!-- Модалка переноса -->
   <div class="auth-modal" id="transferModal" style="display:none;">
     <div class="auth-modal-content">
       <h3>Перенести прогресс?</h3>
       <div class="transfer-text" id="transferText"></div>
       <button class="auth-submit" id="transferYes">Перенести</button>
       <button class="auth-switch" id="transferNo">Не переносить</button>
+    </div>
+  </div>
+
+  <!-- Карточка аккаунта -->
+  <div class="auth-modal" id="accountModal" style="display:none;">
+    <div class="auth-modal-content">
+      <h3>Аккаунт</h3>
+      <div class="account-field">
+        <label class="account-label" for="accountNameInput">Имя</label>
+        <div class="account-name-row">
+          <input type="text" id="accountNameInput" class="auth-input" placeholder="Как тебя зовут?">
+          <button class="account-save-btn" id="accountNameSave">Сохранить</button>
+        </div>
+        <div class="auth-error" id="accountNameError" style="min-height:0;"></div>
+      </div>
+      <div class="account-row">
+        <span class="account-label">Текущая серия</span>
+        <span class="account-value" id="accountCurrentStreak">0</span>
+      </div>
+      <div class="account-row">
+        <span class="account-label">Рекордная серия</span>
+        <span class="account-value" id="accountBestStreak">0</span>
+      </div>
+      <div class="account-row">
+        <span class="account-label">Дата регистрации</span>
+        <span class="account-value" id="accountRegDate">—</span>
+      </div>
+      <button class="auth-submit" id="accountClose" style="margin-top:16px;">Закрыть</button>
     </div>
   </div>
 </div>
@@ -364,13 +444,14 @@ function storageKey() {
 function loadByKey(key) {
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return { played: [], adminMarked: {} };
+    if (!raw) return { played: [], adminMarked: {}, name: '' };
     const d = JSON.parse(raw);
     return {
       played: Array.isArray(d.played) ? d.played : [],
-      adminMarked: (d.adminMarked && typeof d.adminMarked === 'object') ? d.adminMarked : {}
+      adminMarked: (d.adminMarked && typeof d.adminMarked === 'object') ? d.adminMarked : {},
+      name: typeof d.name === 'string' ? d.name : ''
     };
-  } catch { return { played: [], adminMarked: {} }; }
+  } catch { return { played: [], adminMarked: {}, name: '' }; }
 }
 
 function saveByKey(key, data) {
@@ -403,6 +484,7 @@ const db = firebase.firestore();
 let currentUser = null;
 let authReady = false;
 let authGen = 0;
+let pendingName = null;
 
 function isAdmin() {
   return !!(currentUser && currentUser.email &&
@@ -418,10 +500,13 @@ function loadRemoteData() {
 
 function saveRemoteData(data) {
   if (!currentUser) return Promise.resolve();
-  return db.collection('users').doc(currentUser.uid).set({
+  const payload = {
     played: data.played || [],
     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-  }).catch(err => console.error('Ошибка сохранения:', err));
+  };
+  if (data.name) payload.name = data.name;
+  return db.collection('users').doc(currentUser.uid).set(payload, { merge: true })
+    .catch(err => console.error('Ошибка сохранения:', err));
 }
 
 function mergeData(local, remote) {
@@ -429,7 +514,8 @@ function mergeData(local, remote) {
   const playedSet = new Set([...(local.played || []), ...(remote.played || [])]);
   return {
     played: [...playedSet].sort(),
-    adminMarked: local.adminMarked || {}
+    adminMarked: local.adminMarked || {},
+    name: local.name || remote.name || ''
   };
 }
 
@@ -515,6 +601,43 @@ function computeStreak(playedSet, frozenSet, todayKey) {
   return streak;
 }
 
+function computeBestStreak(playedSet, frozenSet, todayKey) {
+  if (playedSet.size === 0) return 0;
+  const sortedPlayed = [...playedSet].sort();
+  const startDate = parseKey(sortedPlayed[0]);
+  const today = parseKey(todayKey);
+  let best = 0, cur = 0;
+  for (let d = new Date(startDate); d <= today; d = addDays(d, 1)) {
+    const key = formatKey(d);
+    if (playedSet.has(key)) {
+      cur++;
+      if (cur > best) best = cur;
+    } else if (frozenSet.has(key)) {
+      // заморозка — серия не растёт, но и не рвётся
+    } else {
+      cur = 0;
+    }
+  }
+  return best;
+}
+
+function formatRegDate(user) {
+  if (!user || !user.metadata || !user.metadata.creationTime) return '—';
+  let d = new Date(user.metadata.creationTime);
+  if (isNaN(d.getTime())) return '—';
+  const played = data.played || [];
+  if (played.length > 0) {
+    const earliestKey = played.slice().sort()[0];
+    const earliestDate = parseKey(earliestKey);
+    if (earliestDate < d) d = earliestDate;
+  }
+  const msk = new Date(d.getTime() + MSK_OFFSET_MS);
+  const dd = String(msk.getUTCDate()).padStart(2, '0');
+  const mm = String(msk.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = msk.getUTCFullYear();
+  return `${dd}.${mm}.${yyyy}`;
+}
+
 migrateLegacyKey();
 let data = loadData();
 const now0 = getMskNow();
@@ -570,15 +693,10 @@ function render() {
   const mm = String(now.getUTCMinutes()).padStart(2, '0');
   document.getElementById('mskTime').textContent = `Время по МСК: ${hh}:${mm}`;
 
-  // account tools
-  const tools = document.getElementById('accountTools');
-  if (tools) {
-    if (currentUser && authReady) {
-      tools.style.display = 'block';
-      document.getElementById('accountInfo').textContent = `В аккаунте: ${data.played.length} дн.`;
-    } else {
-      tools.style.display = 'none';
-    }
+  // Кнопка профиля — обновим отображаемое имя
+  if (currentUser && authReady) {
+    const nameEl = document.getElementById('profileBtnName');
+    if (nameEl) nameEl.textContent = data.name || currentUser.email;
   }
 
   renderCalendar(playedSet, frozenSet, todayKey);
@@ -665,20 +783,6 @@ document.getElementById('btnUndo').addEventListener('click', () => {
   }
 });
 
-document.getElementById('btnCleanCloud').addEventListener('click', async () => {
-  if (!currentUser) return;
-  if (!confirm('Удалить ВСЕ дни из этого аккаунта (облако + локальный кеш)? Это нельзя отменить.')) return;
-  try {
-    await db.collection('users').doc(currentUser.uid).set({
-      played: [],
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
-  } catch (e) { console.error('Ошибка очистки облака:', e); }
-  saveByKey(UID_PREFIX + currentUser.uid, { played: [], adminMarked: {} });
-  data = { played: [], adminMarked: {} };
-  render();
-});
-
 document.getElementById('prevMonth').addEventListener('click', () => {
   viewMonth--;
   if (viewMonth < 0) { viewMonth = 11; viewYear--; }
@@ -717,7 +821,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // ===== Админ-UI (создаётся только для админа) =====
 function buildAdminUI() {
   if (document.getElementById('adminToggle')) return;
-  const mskTime = document.getElementById('mskTime');
+  const host = document.getElementById('adminHost') || document.querySelector('.app');
 
   const toggle = document.createElement('button');
   toggle.className = 'admin-toggle';
@@ -782,8 +886,8 @@ function buildAdminUI() {
   hint.textContent = '⚠️ Админ-метки локальные: меняют только отображение и серию на этом устройстве, не синхронизируются в аккаунт и не меняют честные отметки.';
   panel.appendChild(hint);
 
-  mskTime.parentNode.insertBefore(toggle, mskTime.nextSibling);
-  toggle.parentNode.insertBefore(panel, toggle.nextSibling);
+  host.appendChild(toggle);
+  host.appendChild(panel);
 
   toggle.addEventListener('click', () => {
     if (!isAdmin()) return;
@@ -843,6 +947,48 @@ function removeAdminUI() {
   if (panel) panel.remove();
 }
 
+// ===== Карточка аккаунта =====
+function openAccountModal() {
+  if (!currentUser) return;
+  const nameInput = document.getElementById('accountNameInput');
+  nameInput.value = data.name || '';
+  document.getElementById('accountNameError').textContent = '';
+
+  const now = getMskNow();
+  const todayKey = formatKey(now);
+  const { playedSet, frozenSet } = getEffectiveState(data, todayKey);
+  const curStreak = computeStreak(playedSet, frozenSet, todayKey);
+  const bestStreak = computeBestStreak(playedSet, frozenSet, todayKey);
+
+  document.getElementById('accountCurrentStreak').textContent = curStreak + ' 🔥';
+  document.getElementById('accountBestStreak').textContent = bestStreak + ' 🏆';
+  document.getElementById('accountRegDate').textContent = formatRegDate(currentUser);
+
+  document.getElementById('accountModal').style.display = 'flex';
+}
+
+function closeAccountModal() {
+  document.getElementById('accountModal').style.display = 'none';
+}
+
+document.getElementById('btnProfile').addEventListener('click', openAccountModal);
+document.getElementById('accountClose').addEventListener('click', closeAccountModal);
+
+document.getElementById('accountNameSave').addEventListener('click', () => {
+  const newName = document.getElementById('accountNameInput').value.trim();
+  const errEl = document.getElementById('accountNameError');
+  if (!newName) { errEl.textContent = 'Введи имя'; return; }
+  errEl.textContent = '';
+  data.name = newName;
+  saveData(data);
+  render();
+  // короткая визуальная обратная связь
+  const btn = document.getElementById('accountNameSave');
+  const oldText = btn.textContent;
+  btn.textContent = 'Сохранено ✓';
+  setTimeout(() => { btn.textContent = oldText; }, 1200);
+});
+
 // ===== Аутентификация =====
 let authMode = 'login';
 
@@ -853,6 +999,9 @@ function openAuthModal(mode) {
   document.getElementById('authSwitchBtn').textContent = mode === 'login'
     ? 'Нет аккаунта? Зарегистрироваться'
     : 'Уже есть аккаунт? Войти';
+  const nameInput = document.getElementById('authInputName');
+  nameInput.style.display = mode === 'register' ? 'block' : 'none';
+  nameInput.value = '';
   document.getElementById('authError').textContent = '';
   document.getElementById('authInputEmail').value = '';
   document.getElementById('authInputPassword').value = '';
@@ -869,7 +1018,8 @@ function updateAuthUI() {
   if (currentUser) {
     notLogged.style.display = 'none';
     logged.style.display = 'flex';
-    document.getElementById('authEmail').textContent = currentUser.email;
+    const nameEl = document.getElementById('profileBtnName');
+    if (nameEl) nameEl.textContent = data.name || currentUser.email;
     if (isAdmin()) buildAdminUI(); else removeAdminUI();
   } else {
     notLogged.style.display = 'block';
@@ -897,7 +1047,15 @@ document.getElementById('authSubmitBtn').addEventListener('click', async () => {
     if (authMode === 'login') {
       await auth.signInWithEmailAndPassword(email, password);
     } else {
+      const name = document.getElementById('authInputName').value.trim();
+      if (!name) { errEl.textContent = 'Введи имя'; return; }
+      pendingName = name;
       await auth.createUserWithEmailAndPassword(email, password);
+      if (auth.currentUser) {
+        try {
+          await db.collection('users').doc(auth.currentUser.uid).set({ name }, { merge: true });
+        } catch (e) { console.error(e); }
+      }
     }
     closeAuthModal();
   } catch (e) {
@@ -930,21 +1088,26 @@ auth.onAuthStateChanged(async (user) => {
       const uidKey = UID_PREFIX + user.uid;
       let base = loadByKey(uidKey);
 
+      if (pendingName) {
+        base.name = pendingName;
+        pendingName = null;
+      }
+
       let remote = null;
       try { remote = await loadRemoteData(); }
       catch (e) { console.error(e); }
       if (myGen !== authGen) return;
 
-      if (remote && Array.isArray(remote.played)) {
-        base = mergeData(base, { played: remote.played });
+      if (remote) {
+        base = mergeData(base, { played: remote.played || [], name: remote.name });
       }
       data = base;
       saveByKey(uidKey, data);
       saveRemoteData(data);
       authReady = true;
+      updateAuthUI();
       render();
 
-      // ask transfer if guest has days
       const guest = loadByKey(GUEST_KEY);
       const guestPlayed = guest.played || [];
       if (guestPlayed.length > 0) {
@@ -954,13 +1117,14 @@ auth.onAuthStateChanged(async (user) => {
           data.played = [...new Set([...data.played, ...guestPlayed])].sort();
           saveByKey(uidKey, data);
           saveRemoteData(data);
-          saveByKey(GUEST_KEY, { played: [], adminMarked: {} });
+          saveByKey(GUEST_KEY, { played: [], adminMarked: {}, name: '' });
           render();
         }
       }
     } else {
       data = loadByKey(GUEST_KEY);
       authReady = true;
+      updateAuthUI();
       render();
     }
   } catch (e) {
