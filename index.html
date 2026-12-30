@@ -206,6 +206,15 @@
   .admin-info {
     margin-top: 10px; font-size: 12px; color: #8a8784; text-align: center;
   }
+  .admin-marks-list {
+    margin-top: 6px; font-size: 11px; color: #a8d47a; text-align: left;
+    line-height: 1.5; word-break: break-word;
+    background: rgba(129, 182, 76, 0.06);
+    border: 1px solid rgba(129, 182, 76, 0.15);
+    border-radius: 8px; padding: 8px 10px;
+    display: none;
+  }
+  .admin-marks-list.has-marks { display: block; }
   .admin-hint {
     margin-top: 10px; font-size: 12px; color: #e0a96d; text-align: center;
     line-height: 1.4;
@@ -258,7 +267,6 @@
   .transfer-text { color: #a8a5a2; font-size: 13px; text-align: center;
     margin-bottom: 16px; line-height: 1.45; }
 
-  /* ===== Карточка аккаунта ===== */
   .account-modal-content { max-width: 480px; }
   .password-modal-content { max-width: 400px; }
   .account-field { margin-bottom: 16px; }
@@ -527,7 +535,6 @@ function saveRemoteData(data) {
     .catch(err => console.error('Ошибка сохранения:', err));
 }
 
-// FIX v2.8: облачное имя имеет приоритет — аккаунт источник правды
 function mergeData(local, remote) {
   if (!remote) return local;
   const playedSet = new Set([...(local.played || []), ...(remote.played || [])]);
@@ -564,9 +571,7 @@ function askTransfer(guestCount, accountCount) {
   });
 }
 
-// FIX v2.9: заморозка привязана к активной серии, а не к календарной неделе.
-// Идём от первого сыгранного до вчера. Если серия активна (был сыгранный день до этого)
-// и в этой календарной неделе заморозка ещё не использована — замораживаем первый пропущенный.
+// v2.9: заморозка привязана к активной серии, а не к календарной неделе
 function assignFreezes(playedSet, todayKey) {
   const frozenSet = new Set();
   if (playedSet.size === 0) return frozenSet;
@@ -784,11 +789,28 @@ function renderCalendar(playedSet, frozenSet, todayKey) {
 function updateAdminInfo() {
   if (!isAdmin()) return;
   const infoEl = document.getElementById('adminInfo');
-  if (!infoEl) return;
-  const count = Object.keys(data.adminMarked || {}).length;
-  infoEl.textContent = count > 0
-    ? `Активно админ-меток: ${count} (локально)`
-    : 'Админ-меток нет';
+  const listEl = document.getElementById('adminMarksList');
+  const admin = data.adminMarked || {};
+  const keys = Object.keys(admin).sort();
+
+  if (infoEl) {
+    infoEl.textContent = keys.length > 0
+      ? `Активно админ-меток: ${keys.length} (локально)`
+      : 'Админ-меток нет';
+  }
+  if (listEl) {
+    if (keys.length === 0) {
+      listEl.textContent = '';
+      listEl.classList.remove('has-marks');
+    } else {
+      const map = { played: 'Сыграно', skipped: 'Пропущено', frozen: 'Заморозка' };
+      listEl.textContent = 'Метки: ' + keys.map(k => {
+        const parts = k.split('-');
+        return `${parts[2]}.${parts[1]} ${map[admin[k]] || admin[k]}`;
+      }).join(', ');
+      listEl.classList.add('has-marks');
+    }
+  }
 }
 
 document.getElementById('btnPlay').addEventListener('click', () => {
@@ -908,9 +930,14 @@ function buildAdminUI() {
   info.textContent = 'Админ-меток нет';
   panel.appendChild(info);
 
+  const marksList = document.createElement('div');
+  marksList.className = 'admin-marks-list';
+  marksList.id = 'adminMarksList';
+  panel.appendChild(marksList);
+
   const hint = document.createElement('div');
   hint.className = 'admin-hint';
-  hint.textContent = '⚠️ Админ-метки локальные: меняют только отображение и серию на этом устройстве, не синхронизируются в аккаунт и не меняют честные отметки.';
+  hint.textContent = '⚠️ Админ-метки локальные: меняют только отображение и серию на этом устройстве, не синхронизируются в аккаунт и не меняют честные отметки. Перед новым тестом жми «Сбросить все админ-изменения» — иначе старые метки будут мешать.';
   panel.appendChild(hint);
 
   host.appendChild(toggle);
@@ -1001,7 +1028,6 @@ function closeAccountModal() {
 document.getElementById('btnProfile').addEventListener('click', openAccountModal);
 document.getElementById('accountClose').addEventListener('click', closeAccountModal);
 
-// FIX v2.8: явное сохранение имени в Firestore с обратной связью
 document.getElementById('accountNameSave').addEventListener('click', async () => {
   const newName = document.getElementById('accountNameInput').value.trim();
   const errEl = document.getElementById('accountNameError');
@@ -1199,11 +1225,7 @@ auth.onAuthStateChanged(async (user) => {
       if (myGen !== authGen) return;
 
       if (remote) {
-        const beforeName = base.name;
         base = mergeData(base, { played: remote.played || [], name: remote.name });
-        if (remote.name && remote.name !== beforeName) {
-          console.log('[sync] имя из облака:', JSON.stringify(beforeName), '→', JSON.stringify(remote.name));
-        }
       }
       data = base;
       saveByKey(uidKey, data);
