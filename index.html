@@ -243,6 +243,8 @@
     border: none; color: #8a8784; font-size: 12px; cursor: pointer;
     padding: 6px; text-align: center; }
   .auth-switch:hover, .auth-cancel:hover { color: #e8e6e3; }
+  .transfer-text { color: #a8a5a2; font-size: 13px; text-align: center;
+    margin-bottom: 16px; line-height: 1.45; }
 </style>
 </head>
 <body>
@@ -285,6 +287,11 @@
   <div class="info-card" id="freezeInfo"></div>
   <div class="msk-time" id="mskTime"></div>
 
+  <div id="accountTools" style="display:none; margin-top: 16px;">
+    <div class="info-card used" id="accountInfo" style="margin-bottom: 8px;"></div>
+    <button class="btn-undo" id="btnCleanCloud" style="margin-bottom: 0;">🧹 Очистить облако этого аккаунта</button>
+  </div>
+
   <!-- Админ-UI отсутствует в разметке: создаётся через JS только для админа -->
 
   <div class="auth-modal" id="authModal" style="display:none;">
@@ -296,6 +303,15 @@
       <button class="auth-submit" id="authSubmitBtn">Войти</button>
       <button class="auth-switch" id="authSwitchBtn">Нет аккаунта? Зарегистрироваться</button>
       <button class="auth-cancel" id="authCancelBtn">Отмена</button>
+    </div>
+  </div>
+
+  <div class="auth-modal" id="transferModal" style="display:none;">
+    <div class="auth-modal-content">
+      <h3>Перенести прогресс?</h3>
+      <div class="transfer-text" id="transferText"></div>
+      <button class="auth-submit" id="transferYes">Перенести</button>
+      <button class="auth-switch" id="transferNo">Не переносить</button>
     </div>
   </div>
 </div>
@@ -325,7 +341,51 @@ function getWeekStart(date) {
   return addDays(date, -(dow - 1));
 }
 
-const STORAGE_KEY = 'guitar-tracker-v1';
+// ===== Хранилище: по UID + гость =====
+const LEGACY_KEY = 'guitar-tracker-v1';
+const GUEST_KEY = 'guitar-tracker-v1:guest';
+const UID_PREFIX = 'guitar-tracker-v1:';
+
+function migrateLegacyKey() {
+  try {
+    const legacy = localStorage.getItem(LEGACY_KEY);
+    if (legacy !== null && localStorage.getItem(GUEST_KEY) === null) {
+      localStorage.setItem(GUEST_KEY, legacy);
+      localStorage.removeItem(LEGACY_KEY);
+    }
+  } catch (e) { console.error(e); }
+}
+
+function storageKey() {
+  if (currentUser && currentUser.uid) return UID_PREFIX + currentUser.uid;
+  return GUEST_KEY;
+}
+
+function loadByKey(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return { played: [], adminMarked: {} };
+    const d = JSON.parse(raw);
+    return {
+      played: Array.isArray(d.played) ? d.played : [],
+      adminMarked: (d.adminMarked && typeof d.adminMarked === 'object') ? d.adminMarked : {}
+    };
+  } catch { return { played: [], adminMarked: {} }; }
+}
+
+function saveByKey(key, data) {
+  try { localStorage.setItem(key, JSON.stringify(data)); }
+  catch (e) { console.error(e); }
+}
+
+function loadData() { return loadByKey(storageKey()); }
+
+function saveData(data) {
+  saveByKey(storageKey(), data);
+  if (currentUser && typeof saveRemoteData === 'function') {
+    saveRemoteData(data);
+  }
+}
 
 // ===== Firebase =====
 const firebaseConfig = {
@@ -341,6 +401,8 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
 let currentUser = null;
+let authReady = false;
+let authGen = 0;
 
 function isAdmin() {
   return !!(currentUser && currentUser.email &&
@@ -371,31 +433,28 @@ function mergeData(local, remote) {
   };
 }
 
-async function syncOnLogin() {
-  const remote = await loadRemoteData();
-  const merged = mergeData(data, remote);
-  data = merged;
-  saveData(data);
-  render();
-}
+function askTransfer(guestCount, accountCount) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('transferModal');
+    if (!modal) { resolve(false); return; }
+    const text = document.getElementById('transferText');
+    const yesBtn = document.getElementById('transferYes');
+    const noBtn = document.getElementById('transferNo');
+    text.textContent = 'На этом устройстве есть прогресс без аккаунта: ' + guestCount +
+      ' дн. В аккаунте сейчас: ' + accountCount +
+      ' дн. Перенести локальные дни в этот аккаунт?';
+    modal.style.display = 'flex';
 
-function loadData() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { played: [], adminMarked: {} };
-    const d = JSON.parse(raw);
-    return {
-      played: Array.isArray(d.played) ? d.played : [],
-      adminMarked: (d.adminMarked && typeof d.adminMarked === 'object') ? d.adminMarked : {}
-    };
-  } catch { return { played: [], adminMarked: {} }; }
-}
-function saveData(data) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
-  catch (e) { console.error(e); }
-  if (currentUser && typeof saveRemoteData === 'function') {
-    saveRemoteData(data);
-  }
+    function onYes() { cleanup(); resolve(true); }
+    function onNo() { cleanup(); resolve(false); }
+    function cleanup() {
+      modal.style.display = 'none';
+      yesBtn.removeEventListener('click', onYes);
+      noBtn.removeEventListener('click', onNo);
+    }
+    yesBtn.addEventListener('click', onYes);
+    noBtn.addEventListener('click', onNo);
+  });
 }
 
 function assignFreezes(playedSet, todayKey) {
@@ -456,6 +515,7 @@ function computeStreak(playedSet, frozenSet, todayKey) {
   return streak;
 }
 
+migrateLegacyKey();
 let data = loadData();
 const now0 = getMskNow();
 let viewYear = now0.getUTCFullYear();
@@ -476,7 +536,10 @@ function render() {
   else label.textContent = 'дней подряд';
 
   const btn = document.getElementById('btnPlay');
-  if (playedSet.has(todayKey)) {
+  if (!authReady) {
+    btn.disabled = true;
+    btn.textContent = 'Загрузка…';
+  } else if (playedSet.has(todayKey)) {
     btn.disabled = true;
     btn.textContent = '✅ Сегодня отмечено';
   } else {
@@ -485,7 +548,7 @@ function render() {
   }
 
   const btnUndo = document.getElementById('btnUndo');
-  btnUndo.style.display = data.played.includes(todayKey) ? 'block' : 'none';
+  btnUndo.style.display = (authReady && data.played.includes(todayKey)) ? 'block' : 'none';
 
   const curWeekKey = formatKey(getWeekStart(now));
   let usedThisWeek = false;
@@ -506,6 +569,17 @@ function render() {
   const hh = String(now.getUTCHours()).padStart(2, '0');
   const mm = String(now.getUTCMinutes()).padStart(2, '0');
   document.getElementById('mskTime').textContent = `Время по МСК: ${hh}:${mm}`;
+
+  // account tools
+  const tools = document.getElementById('accountTools');
+  if (tools) {
+    if (currentUser && authReady) {
+      tools.style.display = 'block';
+      document.getElementById('accountInfo').textContent = `В аккаунте: ${data.played.length} дн.`;
+    } else {
+      tools.style.display = 'none';
+    }
+  }
 
   renderCalendar(playedSet, frozenSet, todayKey);
   updateAdminInfo();
@@ -571,6 +645,7 @@ function updateAdminInfo() {
 }
 
 document.getElementById('btnPlay').addEventListener('click', () => {
+  if (!authReady) return;
   const todayKey = formatKey(getMskNow());
   if (!data.played.includes(todayKey)) {
     data.played.push(todayKey);
@@ -580,6 +655,7 @@ document.getElementById('btnPlay').addEventListener('click', () => {
 });
 
 document.getElementById('btnUndo').addEventListener('click', () => {
+  if (!authReady) return;
   const todayKey = formatKey(getMskNow());
   const idx = data.played.indexOf(todayKey);
   if (idx !== -1) {
@@ -587,6 +663,20 @@ document.getElementById('btnUndo').addEventListener('click', () => {
     saveData(data);
     render();
   }
+});
+
+document.getElementById('btnCleanCloud').addEventListener('click', async () => {
+  if (!currentUser) return;
+  if (!confirm('Удалить ВСЕ дни из этого аккаунта (облако + локальный кеш)? Это нельзя отменить.')) return;
+  try {
+    await db.collection('users').doc(currentUser.uid).set({
+      played: [],
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  } catch (e) { console.error('Ошибка очистки облака:', e); }
+  saveByKey(UID_PREFIX + currentUser.uid, { played: [], adminMarked: {} });
+  data = { played: [], adminMarked: {} };
+  render();
 });
 
 document.getElementById('prevMonth').addEventListener('click', () => {
@@ -624,10 +714,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
 }
 
-// ===== Админ-UI (создаётся только для админа, отсутствует в HTML) =====
+// ===== Админ-UI (создаётся только для админа) =====
 function buildAdminUI() {
-  if (document.getElementById('adminToggle')) return; // уже построено
-
+  if (document.getElementById('adminToggle')) return;
   const mskTime = document.getElementById('mskTime');
 
   const toggle = document.createElement('button');
@@ -690,14 +779,12 @@ function buildAdminUI() {
 
   const hint = document.createElement('div');
   hint.className = 'admin-hint';
-  hint.textContent = '⚠️ Админ-метки локальные: они меняют только отображение и серию на этом устройстве, не синхронизируются в аккаунт и не меняют честные отметки. Сброс возвращает всё как было.';
+  hint.textContent = '⚠️ Админ-метки локальные: меняют только отображение и серию на этом устройстве, не синхронизируются в аккаунт и не меняют честные отметки.';
   panel.appendChild(hint);
 
-  // Вставляем сразу после mskTime
   mskTime.parentNode.insertBefore(toggle, mskTime.nextSibling);
   toggle.parentNode.insertBefore(panel, toggle.nextSibling);
 
-  // Слушатели
   toggle.addEventListener('click', () => {
     if (!isAdmin()) return;
     const isOpen = panel.classList.toggle('open');
@@ -705,7 +792,6 @@ function buildAdminUI() {
     toggle.textContent = isOpen ? '🛠 Режим админа: ВКЛ' : '🛠 Режим админа';
   });
 
-  // Инициализация даты (вчера по МСК)
   const now = getMskNow();
   const yesterday = addDays(now, -1);
   dateInput.value = formatKey(yesterday);
@@ -718,16 +804,13 @@ function buildAdminUI() {
       if (!dateKey) return;
       const todayKey = formatKey(getMskNow());
       if (dateKey >= todayKey) return;
-
       const value = btn.dataset.value;
       if (!data.adminMarked) data.adminMarked = {};
       data.adminMarked[dateKey] = value;
       saveData(data);
-
       const [y, m] = dateKey.split('-').map(Number);
       viewYear = y;
       viewMonth = m - 1;
-
       render();
     });
   });
@@ -780,6 +863,21 @@ function closeAuthModal() {
   document.getElementById('authModal').style.display = 'none';
 }
 
+function updateAuthUI() {
+  const notLogged = document.getElementById('authNotLogged');
+  const logged = document.getElementById('authLogged');
+  if (currentUser) {
+    notLogged.style.display = 'none';
+    logged.style.display = 'flex';
+    document.getElementById('authEmail').textContent = currentUser.email;
+    if (isAdmin()) buildAdminUI(); else removeAdminUI();
+  } else {
+    notLogged.style.display = 'block';
+    logged.style.display = 'none';
+    removeAdminUI();
+  }
+}
+
 document.getElementById('btnShowLogin').addEventListener('click', () => openAuthModal('login'));
 document.getElementById('authCancelBtn').addEventListener('click', closeAuthModal);
 document.getElementById('authSwitchBtn').addEventListener('click', () => {
@@ -821,23 +919,53 @@ document.getElementById('btnLogout').addEventListener('click', () => {
 });
 
 auth.onAuthStateChanged(async (user) => {
+  const myGen = ++authGen;
   currentUser = user;
-  const notLogged = document.getElementById('authNotLogged');
-  const logged = document.getElementById('authLogged');
-  if (user) {
-    notLogged.style.display = 'none';
-    logged.style.display = 'flex';
-    document.getElementById('authEmail').textContent = user.email;
-    if (isAdmin()) {
-      buildAdminUI();
+  authReady = false;
+  updateAuthUI();
+  render();
+
+  try {
+    if (user) {
+      const uidKey = UID_PREFIX + user.uid;
+      let base = loadByKey(uidKey);
+
+      let remote = null;
+      try { remote = await loadRemoteData(); }
+      catch (e) { console.error(e); }
+      if (myGen !== authGen) return;
+
+      if (remote && Array.isArray(remote.played)) {
+        base = mergeData(base, { played: remote.played });
+      }
+      data = base;
+      saveByKey(uidKey, data);
+      saveRemoteData(data);
+      authReady = true;
+      render();
+
+      // ask transfer if guest has days
+      const guest = loadByKey(GUEST_KEY);
+      const guestPlayed = guest.played || [];
+      if (guestPlayed.length > 0) {
+        const yes = await askTransfer(guestPlayed.length, data.played.length);
+        if (myGen !== authGen) return;
+        if (yes) {
+          data.played = [...new Set([...data.played, ...guestPlayed])].sort();
+          saveByKey(uidKey, data);
+          saveRemoteData(data);
+          saveByKey(GUEST_KEY, { played: [], adminMarked: {} });
+          render();
+        }
+      }
     } else {
-      removeAdminUI();
+      data = loadByKey(GUEST_KEY);
+      authReady = true;
+      render();
     }
-    await syncOnLogin();
-  } else {
-    notLogged.style.display = 'block';
-    logged.style.display = 'none';
-    removeAdminUI();
+  } catch (e) {
+    console.error('auth sync error:', e);
+    authReady = true;
     render();
   }
 });
