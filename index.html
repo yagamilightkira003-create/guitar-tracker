@@ -198,7 +198,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     text-align: center;
   }
   .avatar-box {
@@ -212,8 +212,32 @@
     align-items: center;
     justify-content: center;
     color: #8a8784;
+    overflow: hidden;
+    position: relative;
   }
   .avatar-box svg { width: 96px; height: 96px; }
+  .avatar-box img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .avatar-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .avatar-btn {
+    background: #3d3a36; color: #e8e6e3;
+    border: 1px solid #4a4642; border-radius: 8px;
+    padding: 6px 12px; font-size: 12px; cursor: pointer;
+    transition: background 0.2s;
+  }
+  .avatar-btn:hover { background: #4a4642; }
+  .avatar-btn.danger { color: #f88; border-color: rgba(255,100,100,0.3); }
+  .avatar-error {
+    color: #f88; font-size: 12px; min-height: 16px;
+    text-align: center;
+  }
+
   .profile-meta {
     display: flex;
     flex-direction: column;
@@ -447,7 +471,6 @@
     z-index: 1100;
   }
 
-  /* ===== Адаптив ===== */
   @media (min-width: 768px) {
     .app { max-width: 960px; }
     .header { margin-bottom: 18px; }
@@ -549,12 +572,19 @@
       <div class="profile-card">
         <div class="profile-top">
           <div class="profile-left">
-            <div class="avatar-box" aria-hidden="true">
-              <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <div class="avatar-box" id="avatarBox" aria-hidden="true">
+              <svg id="avatarDefaultSvg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <circle cx="32" cy="22" r="11" stroke="currentColor" stroke-width="4"/>
                 <path d="M12 54C12 44.0589 20.0589 36 30 36H34C43.9411 36 52 44.0589 52 54" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
               </svg>
+              <img id="avatarImg" src="" alt="Аватар" style="display:none;">
             </div>
+            <div class="avatar-actions">
+              <button class="avatar-btn" id="btnAvatarUpload">Загрузить аватар</button>
+              <button class="avatar-btn danger" id="btnAvatarRemove" style="display:none;">Убрать</button>
+            </div>
+            <div class="avatar-error" id="avatarError"></div>
+            <input type="file" id="avatarFileInput" accept="image/png,image/jpeg,image/webp" style="display:none;">
             <div class="profile-meta">
               <div class="profile-meta-line">Дата регистрации: <b id="profileRegDate">—</b></div>
               <div class="profile-meta-line">Email: <b id="profileEmail">—</b></div>
@@ -661,6 +691,9 @@
 <script>
 const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
 const ADMIN_EMAIL = 'yagamilightkira003@gmail.com';
+const AVATAR_MAX_DIM = 512;
+const AVATAR_QUALITY = 0.85;
+const AVATAR_MAX_BYTES = 900 * 1024; // с запасом под лимит Firestore 1 МБ
 
 function getMskNow() { return new Date(Date.now() + MSK_OFFSET_MS); }
 function formatKey(date) {
@@ -705,14 +738,15 @@ function storageKey() {
 function loadByKey(key) {
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return { played: [], adminMarked: {}, name: '' };
+    if (!raw) return { played: [], adminMarked: {}, name: '', avatar: '' };
     const d = JSON.parse(raw);
     return {
       played: Array.isArray(d.played) ? d.played : [],
       adminMarked: (d.adminMarked && typeof d.adminMarked === 'object') ? d.adminMarked : {},
-      name: typeof d.name === 'string' ? d.name : ''
+      name: typeof d.name === 'string' ? d.name : '',
+      avatar: typeof d.avatar === 'string' ? d.avatar : ''
     };
-  } catch { return { played: [], adminMarked: {}, name: '' }; }
+  } catch { return { played: [], adminMarked: {}, name: '', avatar: '' }; }
 }
 
 function saveByKey(key, data) {
@@ -765,6 +799,7 @@ function saveRemoteData(data) {
     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
   };
   if (data.name) payload.name = data.name;
+  if (data.avatar) payload.avatar = data.avatar;
   return db.collection('users').doc(currentUser.uid).set(payload, { merge: true })
     .catch(err => console.error('Ошибка сохранения:', err));
 }
@@ -774,10 +809,13 @@ function mergeData(local, remote) {
   const playedSet = new Set([...(local.played || []), ...(remote.played || [])]);
   const remoteName = (typeof remote.name === 'string') ? remote.name.trim() : '';
   const localName = (typeof local.name === 'string') ? local.name.trim() : '';
+  const remoteAvatar = (typeof remote.avatar === 'string') ? remote.avatar : '';
+  const localAvatar = (typeof local.avatar === 'string') ? local.avatar : '';
   return {
     played: [...playedSet].sort(),
     adminMarked: local.adminMarked || {},
-    name: remoteName || localName
+    name: remoteName || localName,
+    avatar: remoteAvatar || localAvatar
   };
 }
 
@@ -923,6 +961,23 @@ function switchTab(tab) {
   if (!isTracker) renderProfile();
 }
 
+function applyAvatarToUI() {
+  const imgEl = document.getElementById('avatarImg');
+  const svgEl = document.getElementById('avatarDefaultSvg');
+  if (!imgEl || !svgEl) return;
+  if (data.avatar) {
+    imgEl.src = data.avatar;
+    imgEl.style.display = 'block';
+    svgEl.style.display = 'none';
+  } else {
+    imgEl.src = '';
+    imgEl.style.display = 'none';
+    svgEl.style.display = 'block';
+  }
+  const removeBtn = document.getElementById('btnAvatarRemove');
+  if (removeBtn) removeBtn.style.display = data.avatar ? 'inline-block' : 'none';
+}
+
 function renderProfile() {
   const notLoggedEl = document.getElementById('profileNotLogged');
   const contentEl = document.getElementById('profileContent');
@@ -947,6 +1002,7 @@ function renderProfile() {
   document.getElementById('profileEmail').textContent = currentUser.email || '—';
   document.getElementById('profileCurrentStreak').textContent = curStreak;
   document.getElementById('profileBestStreak').textContent = bestStreak;
+  applyAvatarToUI();
 }
 
 function render() {
@@ -1270,6 +1326,83 @@ function removeAdminUI() {
   if (panel) panel.remove();
 }
 
+// ===== Аватар =====
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.width, h = img.height;
+        const max = AVATAR_MAX_DIM;
+        if (w > max || h > max) {
+          if (w >= h) { h = Math.round(h * max / w); w = max; }
+          else { w = Math.round(w * max / h); h = max; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', AVATAR_QUALITY);
+        resolve(dataUrl);
+      };
+      img.onerror = () => reject(new Error('Не удалось открыть картинку'));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+    reader.readAsDataURL(file);
+  });
+}
+
+document.getElementById('btnAvatarUpload').addEventListener('click', () => {
+  const errEl = document.getElementById('avatarError');
+  if (errEl) errEl.textContent = '';
+  document.getElementById('avatarFileInput').click();
+});
+
+document.getElementById('avatarFileInput').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const errEl = document.getElementById('avatarError');
+  if (errEl) errEl.textContent = '';
+  if (!file.type.startsWith('image/')) {
+    if (errEl) errEl.textContent = 'Нужна картинка (PNG/JPG)';
+    return;
+  }
+
+  try {
+    const dataUrl = await compressImage(file);
+    if (dataUrl.length > AVATAR_MAX_BYTES) {
+      if (errEl) errEl.textContent = 'Картинка слишком большая даже после сжатия';
+      return;
+    }
+    data.avatar = dataUrl;
+    saveByKey(storageKey(), data);
+    if (currentUser && currentUser.emailVerified) {
+      await db.collection('users').doc(currentUser.uid).set({ avatar: dataUrl }, { merge: true });
+    }
+    renderProfile();
+  } catch (err) {
+    console.error('avatar:', err);
+    if (errEl) errEl.textContent = 'Не получилось загрузить аватар';
+  }
+});
+
+document.getElementById('btnAvatarRemove').addEventListener('click', async () => {
+  const errEl = document.getElementById('avatarError');
+  if (errEl) errEl.textContent = '';
+  data.avatar = '';
+  saveByKey(storageKey(), data);
+  if (currentUser && currentUser.emailVerified) {
+    try {
+      await db.collection('users').doc(currentUser.uid).set({ avatar: '' }, { merge: true });
+    } catch (e) { console.error(e); }
+  }
+  renderProfile();
+});
+
 function openSettingsModal() {
   if (!currentUser || !authReady) return;
   document.getElementById('accountNameInput').value = data.name || '';
@@ -1516,7 +1649,7 @@ async function handleUserReady(user, myGen) {
   if (myGen !== authGen) return;
 
   if (remote) {
-    base = mergeData(base, { played: remote.played || [], name: remote.name });
+    base = mergeData(base, { played: remote.played || [], name: remote.name, avatar: remote.avatar });
   }
   data = base;
   saveByKey(uidKey, data);
@@ -1534,7 +1667,7 @@ async function handleUserReady(user, myGen) {
       data.played = [...new Set([...data.played, ...guestPlayed])].sort();
       saveByKey(uidKey, data);
       saveRemoteData(data);
-      saveByKey(GUEST_KEY, { played: [], adminMarked: {}, name: '' });
+      saveByKey(GUEST_KEY, { played: [], adminMarked: {}, name: '', avatar: '' });
       render();
     }
   }
@@ -1586,7 +1719,7 @@ document.getElementById('authSubmitBtn').addEventListener('click', async () => {
       if (!name) { errEl.textContent = 'Введи имя'; return; }
       const cred = await auth.createUserWithEmailAndPassword(email, password);
       const newUid = cred.user.uid;
-      const newData = { played: [], adminMarked: {}, name };
+      const newData = { played: [], adminMarked: {}, name, avatar: '' };
       saveByKey(UID_PREFIX + newUid, newData);
       try {
         await db.collection('users').doc(newUid).set({ played: [], name }, { merge: true });
@@ -1635,7 +1768,7 @@ auth.onAuthStateChanged(async (user) => {
       return;
     }
 
-    data = { played: [], adminMarked: {}, name: '' };
+    data = { played: [], adminMarked: {}, name: '', avatar: '' };
     updateAuthUI();
     render();
     showVerifyScreen(fresh || user);
