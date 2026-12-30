@@ -235,9 +235,11 @@
   .profile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .auth-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.7);
-    display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    display: flex; align-items: center; justify-content: center; z-index: 1000;
+    padding: 16px; }
   .auth-modal-content { background: #312e2b; border: 1px solid #3d3a36;
-    border-radius: 16px; padding: 24px; width: 90%; max-width: 340px; }
+    border-radius: 16px; padding: 24px; width: 100%; max-width: 340px;
+    max-height: 92vh; overflow-y: auto; }
   .auth-modal-content h3 { color: #e8e6e3; font-size: 18px; margin-bottom: 16px;
     text-align: center; }
   .auth-input { display: block; width: 100%; padding: 12px; margin-bottom: 10px;
@@ -257,6 +259,8 @@
     margin-bottom: 16px; line-height: 1.45; }
 
   /* ===== Карточка аккаунта ===== */
+  .account-modal-content { max-width: 480px; }
+  .password-modal-content { max-width: 400px; }
   .account-field { margin-bottom: 16px; }
   .account-label {
     display: block; font-size: 12px; color: #8a8784;
@@ -273,9 +277,13 @@
   .account-row {
     display: flex; justify-content: space-between; align-items: center;
     padding: 12px 0; border-bottom: 1px solid #3d3a36;
+    gap: 12px;
   }
   .account-row .account-label { margin-bottom: 0; }
-  .account-value { font-size: 16px; font-weight: 700; color: #e8e6e3; }
+  .account-value { font-size: 16px; font-weight: 700; color: #e8e6e3;
+    text-align: right; }
+  .account-value.email { font-size: 13px; font-weight: 500;
+    word-break: break-all; max-width: 260px; }
   .account-row:last-of-type { border-bottom: none; }
 
   /* ===== Адаптив для ПК ===== */
@@ -369,7 +377,7 @@
 
   <!-- Карточка аккаунта -->
   <div class="auth-modal" id="accountModal" style="display:none;">
-    <div class="auth-modal-content">
+    <div class="auth-modal-content account-modal-content">
       <h3>Аккаунт</h3>
       <div class="account-field">
         <label class="account-label" for="accountNameInput">Имя</label>
@@ -378,6 +386,10 @@
           <button class="account-save-btn" id="accountNameSave">Сохранить</button>
         </div>
         <div class="auth-error" id="accountNameError" style="min-height:0;"></div>
+      </div>
+      <div class="account-row">
+        <span class="account-label">Email</span>
+        <span class="account-value email" id="accountEmail">—</span>
       </div>
       <div class="account-row">
         <span class="account-label">Текущая серия</span>
@@ -391,7 +403,21 @@
         <span class="account-label">Дата регистрации</span>
         <span class="account-value" id="accountRegDate">—</span>
       </div>
-      <button class="auth-submit" id="accountClose" style="margin-top:16px;">Закрыть</button>
+      <button class="btn-undo" id="btnChangePassword" style="margin-top:12px;">🔑 Сменить пароль</button>
+      <button class="auth-submit" id="accountClose">Закрыть</button>
+    </div>
+  </div>
+
+  <!-- Модалка смены пароля -->
+  <div class="auth-modal" id="passwordModal" style="display:none;">
+    <div class="auth-modal-content password-modal-content">
+      <h3>Смена пароля</h3>
+      <input type="password" id="pwdOld" class="auth-input" placeholder="Текущий пароль" autocomplete="current-password">
+      <input type="password" id="pwdNew1" class="auth-input" placeholder="Новый пароль (мин. 6 символов)" autocomplete="new-password">
+      <input type="password" id="pwdNew2" class="auth-input" placeholder="Новый пароль ещё раз" autocomplete="new-password">
+      <div class="auth-error" id="pwdError"></div>
+      <button class="auth-submit" id="pwdSubmit">Сменить пароль</button>
+      <button class="auth-cancel" id="pwdCancel">Назад</button>
     </div>
   </div>
 </div>
@@ -484,7 +510,6 @@ const db = firebase.firestore();
 let currentUser = null;
 let authReady = false;
 let authGen = 0;
-let pendingName = null;
 
 function isAdmin() {
   return !!(currentUser && currentUser.email &&
@@ -693,7 +718,6 @@ function render() {
   const mm = String(now.getUTCMinutes()).padStart(2, '0');
   document.getElementById('mskTime').textContent = `Время по МСК: ${hh}:${mm}`;
 
-  // Кнопка профиля — обновим отображаемое имя
   if (currentUser && authReady) {
     const nameEl = document.getElementById('profileBtnName');
     if (nameEl) nameEl.textContent = data.name || currentUser.email;
@@ -949,10 +973,11 @@ function removeAdminUI() {
 
 // ===== Карточка аккаунта =====
 function openAccountModal() {
-  if (!currentUser) return;
+  if (!currentUser || !authReady) return;
   const nameInput = document.getElementById('accountNameInput');
   nameInput.value = data.name || '';
   document.getElementById('accountNameError').textContent = '';
+  document.getElementById('accountEmail').textContent = currentUser.email || '—';
 
   const now = getMskNow();
   const todayKey = formatKey(now);
@@ -982,11 +1007,76 @@ document.getElementById('accountNameSave').addEventListener('click', () => {
   data.name = newName;
   saveData(data);
   render();
-  // короткая визуальная обратная связь
   const btn = document.getElementById('accountNameSave');
   const oldText = btn.textContent;
   btn.textContent = 'Сохранено ✓';
   setTimeout(() => { btn.textContent = oldText; }, 1200);
+});
+
+// ===== Смена пароля =====
+document.getElementById('btnChangePassword').addEventListener('click', () => {
+  closeAccountModal();
+  document.getElementById('pwdOld').value = '';
+  document.getElementById('pwdNew1').value = '';
+  document.getElementById('pwdNew2').value = '';
+  const errEl = document.getElementById('pwdError');
+  errEl.textContent = '';
+  errEl.style.color = '#f88';
+  document.getElementById('passwordModal').style.display = 'flex';
+});
+
+document.getElementById('pwdCancel').addEventListener('click', () => {
+  document.getElementById('passwordModal').style.display = 'none';
+  openAccountModal();
+});
+
+document.getElementById('pwdSubmit').addEventListener('click', async () => {
+  const oldPwd = document.getElementById('pwdOld').value;
+  const newPwd1 = document.getElementById('pwdNew1').value;
+  const newPwd2 = document.getElementById('pwdNew2').value;
+  const errEl = document.getElementById('pwdError');
+  errEl.textContent = '';
+  errEl.style.color = '#f88';
+
+  if (!oldPwd || !newPwd1 || !newPwd2) {
+    errEl.textContent = 'Заполни все поля';
+    return;
+  }
+  if (newPwd1.length < 6) {
+    errEl.textContent = 'Новый пароль минимум 6 символов';
+    return;
+  }
+  if (newPwd1 !== newPwd2) {
+    errEl.textContent = 'Новые пароли не совпадают';
+    return;
+  }
+  if (newPwd1 === oldPwd) {
+    errEl.textContent = 'Новый пароль должен отличаться от старого';
+    return;
+  }
+
+  const user = auth.currentUser;
+  if (!user) { errEl.textContent = 'Не залогинен'; return; }
+
+  try {
+    const cred = firebase.auth.EmailAuthProvider.credential(user.email, oldPwd);
+    await user.reauthenticateWithCredential(cred);
+    await user.updatePassword(newPwd1);
+    errEl.style.color = '#a8d47a';
+    errEl.textContent = '✓ Пароль успешно изменён';
+    setTimeout(() => {
+      document.getElementById('passwordModal').style.display = 'none';
+    }, 1500);
+  } catch (e) {
+    const map = {
+      'auth/wrong-password': 'Неверный текущий пароль',
+      'auth/weak-password': 'Новый пароль слишком слабый',
+      'auth/too-many-requests': 'Слишком много попыток, попробуй позже',
+      'auth/requires-recent-login': 'Нужен свежий вход — выйди и войди заново',
+      'auth/network-request-failed': 'Нет соединения с интернетом'
+    };
+    errEl.textContent = map[e.code] || e.message;
+  }
 });
 
 // ===== Аутентификация =====
@@ -1049,12 +1139,20 @@ document.getElementById('authSubmitBtn').addEventListener('click', async () => {
     } else {
       const name = document.getElementById('authInputName').value.trim();
       if (!name) { errEl.textContent = 'Введи имя'; return; }
-      pendingName = name;
-      await auth.createUserWithEmailAndPassword(email, password);
-      if (auth.currentUser) {
-        try {
-          await db.collection('users').doc(auth.currentUser.uid).set({ name }, { merge: true });
-        } catch (e) { console.error(e); }
+      const cred = await auth.createUserWithEmailAndPassword(email, password);
+      const newUid = cred.user.uid;
+      // Сразу пишем имя в localStorage этого UID и в Firestore — без глобальных переменных
+      const newData = { played: [], adminMarked: {}, name };
+      saveByKey(UID_PREFIX + newUid, newData);
+      try {
+        await db.collection('users').doc(newUid).set({ played: [], name }, { merge: true });
+      } catch (e) { console.error(e); }
+      // Принудительно обновляем состояние в памяти
+      if (auth.currentUser && auth.currentUser.uid === newUid) {
+        data = newData;
+        authReady = true;
+        updateAuthUI();
+        render();
       }
     }
     closeAuthModal();
@@ -1087,11 +1185,6 @@ auth.onAuthStateChanged(async (user) => {
     if (user) {
       const uidKey = UID_PREFIX + user.uid;
       let base = loadByKey(uidKey);
-
-      if (pendingName) {
-        base.name = pendingName;
-        pendingName = null;
-      }
 
       let remote = null;
       try { remote = await loadRemoteData(); }
