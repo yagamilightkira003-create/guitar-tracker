@@ -416,7 +416,6 @@
   .auth-email { color: #8a8784; max-width: 200px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 
-  /* Маленький аватар в шапке */
   .header-avatar {
     width: 28px;
     height: 28px;
@@ -986,7 +985,6 @@ function switchTab(tab) {
 }
 
 function applyAvatarToUI() {
-  // Большой аватар в профиле
   const imgEl = document.getElementById('avatarImg');
   const svgEl = document.getElementById('avatarDefaultSvg');
   if (imgEl && svgEl) {
@@ -1003,7 +1001,6 @@ function applyAvatarToUI() {
   const removeBtn = document.getElementById('btnAvatarRemove');
   if (removeBtn) removeBtn.style.display = data.avatar ? 'inline-block' : 'none';
 
-  // Маленький аватар в шапке
   const hImg = document.getElementById('headerAvatarImg');
   const hSvg = document.getElementById('headerAvatarDefaultSvg');
   if (hImg && hSvg) {
@@ -1683,25 +1680,38 @@ function updateAuthUI() {
   renderProfile();
 }
 
+// ОПТИМИЗАЦИЯ v2.17: сначала рендерим из локального кеша, потом в фоне тянем облако
 async function handleUserReady(user, myGen) {
   const uidKey = UID_PREFIX + user.uid;
-  let base = loadByKey(uidKey);
+  const localBase = loadByKey(uidKey);
 
+  // 1) Мгновенно показываем локальный кеш — интерфейс готов к работе
+  data = localBase;
+  authReady = true;
+  updateAuthUI();
+  render();
+
+  // 2) В фоне — облако
   let remote = null;
   try { remote = await loadRemoteData(); }
   catch (e) { console.error(e); }
   if (myGen !== authGen) return;
 
   if (remote) {
-    base = mergeData(base, { played: remote.played || [], name: remote.name, avatar: remote.avatar });
+    const merged = mergeData(localBase, {
+      played: remote.played || [],
+      name: remote.name,
+      avatar: remote.avatar
+    });
+    data = merged;
+    saveByKey(uidKey, data);
+    // Сохраняем объединённое обратно в облако (только если email подтверждён)
+    if (user.emailVerified) saveRemoteData(data);
+    updateAuthUI();
+    render();
   }
-  data = base;
-  saveByKey(uidKey, data);
-  saveRemoteData(data);
-  authReady = true;
-  updateAuthUI();
-  render();
 
+  // 3) Если есть гостевые дни — предложить перенос
   const guest = loadByKey(GUEST_KEY);
   const guestPlayed = guest.played || [];
   if (guestPlayed.length > 0) {
@@ -1710,7 +1720,7 @@ async function handleUserReady(user, myGen) {
     if (yes) {
       data.played = [...new Set([...data.played, ...guestPlayed])].sort();
       saveByKey(uidKey, data);
-      saveRemoteData(data);
+      if (user.emailVerified) saveRemoteData(data);
       saveByKey(GUEST_KEY, { played: [], adminMarked: {}, name: '', avatar: '' });
       render();
     }
