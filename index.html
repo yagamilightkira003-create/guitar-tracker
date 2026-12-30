@@ -264,8 +264,12 @@
     border: none; color: #8a8784; font-size: 12px; cursor: pointer;
     padding: 6px; text-align: center; }
   .auth-switch:hover, .auth-cancel:hover { color: #e8e6e3; }
+  .auth-forgot { display: block; width: 100%; background: none;
+    border: none; color: #81b64c; font-size: 12px; cursor: pointer;
+    padding: 6px; text-align: center; }
+  .auth-forgot:hover { color: #8fc45a; }
   .transfer-text { color: #a8a5a2; font-size: 13px; text-align: center;
-    margin-bottom: 16px; line-height: 1.45; }
+    margin-bottom: 12px; line-height: 1.45; }
 
   .account-modal-content { max-width: 480px; }
   .password-modal-content { max-width: 400px; }
@@ -293,6 +297,12 @@
   .account-value.email { font-size: 13px; font-weight: 500;
     word-break: break-all; max-width: 260px; }
   .account-row:last-of-type { border-bottom: none; }
+
+  /* ===== Экран подтверждения email ===== */
+  .auth-modal.verify-modal {
+    background: #262421;
+    z-index: 1100;
+  }
 
   @media (min-width: 768px) {
     .app { max-width: 960px; }
@@ -367,6 +377,7 @@
       <div class="auth-error" id="authError"></div>
       <button class="auth-submit" id="authSubmitBtn">Войти</button>
       <button class="auth-switch" id="authSwitchBtn">Нет аккаунта? Зарегистрироваться</button>
+      <button class="auth-forgot" id="authForgotBtn">Забыли пароль?</button>
       <button class="auth-cancel" id="authCancelBtn">Отмена</button>
     </div>
   </div>
@@ -421,6 +432,18 @@
       <div class="auth-error" id="pwdError"></div>
       <button class="auth-submit" id="pwdSubmit">Сменить пароль</button>
       <button class="auth-cancel" id="pwdCancel">Назад</button>
+    </div>
+  </div>
+
+  <!-- Экран подтверждения email -->
+  <div class="auth-modal verify-modal" id="verifyModal" style="display:none;">
+    <div class="auth-modal-content">
+      <h3>📧 Подтверди почту</h3>
+      <p class="transfer-text">Мы отправили письмо со ссылкой на<br><b id="verifyEmailText">—</b></p>
+      <p class="transfer-text">Перейди по ссылке в письме, чтобы активировать аккаунт. Эта страница обновится сама, когда почта будет подтверждена.</p>
+      <p class="transfer-text" id="verifyStatus" style="color:#a8d47a; min-height:18px; margin-bottom:14px;"></p>
+      <button class="auth-submit" id="verifyResend">Отправить ещё раз</button>
+      <button class="auth-cancel" id="verifyLogout">Выйти</button>
     </div>
   </div>
 </div>
@@ -491,7 +514,8 @@ function loadData() { return loadByKey(storageKey()); }
 
 function saveData(data) {
   saveByKey(storageKey(), data);
-  if (currentUser && typeof saveRemoteData === 'function') {
+  // В облако — только если email подтверждён
+  if (currentUser && currentUser.emailVerified && typeof saveRemoteData === 'function') {
     saveRemoteData(data);
   }
 }
@@ -571,7 +595,6 @@ function askTransfer(guestCount, accountCount) {
   });
 }
 
-// v2.9: заморозка привязана к активной серии, а не к календарной неделе
 function assignFreezes(playedSet, todayKey) {
   const frozenSet = new Set();
   if (playedSet.size === 0) return frozenSet;
@@ -1115,6 +1138,115 @@ document.getElementById('pwdSubmit').addEventListener('click', async () => {
   }
 });
 
+// ===== Верификация email =====
+let emailVerificationPending = false;
+let verifyPollTimer = null;
+let verifyAutoSentThisSession = false;
+
+function showVerifyScreen(user) {
+  emailVerificationPending = true;
+  document.getElementById('verifyEmailText').textContent = user.email || '—';
+  const statusEl = document.getElementById('verifyStatus');
+  statusEl.textContent = '';
+  statusEl.style.color = '#a8d47a';
+  document.getElementById('verifyModal').style.display = 'flex';
+
+  if (!verifyAutoSentThisSession) {
+    verifyAutoSentThisSession = true;
+    sendVerificationEmail(user);
+  }
+  startVerifyPolling();
+}
+
+function hideVerifyScreen() {
+  emailVerificationPending = false;
+  document.getElementById('verifyModal').style.display = 'none';
+  stopVerifyPolling();
+}
+
+async function sendVerificationEmail(user) {
+  const statusEl = document.getElementById('verifyStatus');
+  if (!statusEl) return;
+  statusEl.style.color = '#a8d47a';
+  statusEl.textContent = 'Отправляем письмо…';
+
+  try {
+    await user.sendEmailVerification({
+      url: location.origin + location.pathname,
+      handleCodeInApp: false
+    });
+    statusEl.textContent = 'Письмо отправлено. Проверь почту.';
+  } catch (e) {
+    console.error('sendEmailVerification:', e);
+    if (e.code === 'auth/too-many-requests') {
+      statusEl.style.color = '#e0a96d';
+      statusEl.textContent = 'Письмо уже отправлено недавно. Проверь почту.';
+      return;
+    }
+    // Fallback — без ActionCodeSettings
+    try {
+      await user.sendEmailVerification();
+      statusEl.style.color = '#a8d47a';
+      statusEl.textContent = 'Письмо отправлено. Проверь почту.';
+    } catch (e2) {
+      console.error('sendEmailVerification fallback:', e2);
+      statusEl.style.color = '#f88';
+      statusEl.textContent = 'Не удалось отправить письмо: ' + (e2.message || e2.code);
+    }
+  }
+}
+
+function startVerifyPolling() {
+  if (verifyPollTimer) return;
+  verifyPollTimer = setInterval(checkVerifyStatus, 5000);
+}
+
+function stopVerifyPolling() {
+  if (verifyPollTimer) {
+    clearInterval(verifyPollTimer);
+    verifyPollTimer = null;
+  }
+}
+
+async function checkVerifyStatus() {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    await user.reload();
+    if (user.emailVerified) {
+      hideVerifyScreen();
+      const myGen = ++authGen;
+      currentUser = user;
+      authReady = false;
+      updateAuthUI();
+      try {
+        await handleUserReady(user, myGen);
+      } catch (e) {
+        console.error('sync after verify:', e);
+        authReady = true;
+        render();
+      }
+    }
+  } catch (e) {
+    console.error('reload:', e);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && emailVerificationPending) {
+    checkVerifyStatus();
+  }
+});
+
+document.getElementById('verifyResend').addEventListener('click', () => {
+  if (auth.currentUser) sendVerificationEmail(auth.currentUser);
+});
+
+document.getElementById('verifyLogout').addEventListener('click', () => {
+  auth.signOut();
+});
+
+// ===== Основная аутентификация =====
 let authMode = 'login';
 
 function openAuthModal(mode) {
@@ -1124,6 +1256,7 @@ function openAuthModal(mode) {
   document.getElementById('authSwitchBtn').textContent = mode === 'login'
     ? 'Нет аккаунта? Зарегистрироваться'
     : 'Уже есть аккаунт? Войти';
+  document.getElementById('authForgotBtn').style.display = mode === 'login' ? 'block' : 'none';
   const nameInput = document.getElementById('authInputName');
   nameInput.style.display = mode === 'register' ? 'block' : 'none';
   nameInput.value = '';
@@ -1153,10 +1286,67 @@ function updateAuthUI() {
   }
 }
 
+async function handleUserReady(user, myGen) {
+  const uidKey = UID_PREFIX + user.uid;
+  let base = loadByKey(uidKey);
+
+  let remote = null;
+  try { remote = await loadRemoteData(); }
+  catch (e) { console.error(e); }
+  if (myGen !== authGen) return;
+
+  if (remote) {
+    base = mergeData(base, { played: remote.played || [], name: remote.name });
+  }
+  data = base;
+  saveByKey(uidKey, data);
+  saveRemoteData(data);
+  authReady = true;
+  updateAuthUI();
+  render();
+
+  const guest = loadByKey(GUEST_KEY);
+  const guestPlayed = guest.played || [];
+  if (guestPlayed.length > 0) {
+    const yes = await askTransfer(guestPlayed.length, data.played.length);
+    if (myGen !== authGen) return;
+    if (yes) {
+      data.played = [...new Set([...data.played, ...guestPlayed])].sort();
+      saveByKey(uidKey, data);
+      saveRemoteData(data);
+      saveByKey(GUEST_KEY, { played: [], adminMarked: {}, name: '' });
+      render();
+    }
+  }
+}
+
 document.getElementById('btnShowLogin').addEventListener('click', () => openAuthModal('login'));
 document.getElementById('authCancelBtn').addEventListener('click', closeAuthModal);
 document.getElementById('authSwitchBtn').addEventListener('click', () => {
   openAuthModal(authMode === 'login' ? 'register' : 'login');
+});
+
+document.getElementById('authForgotBtn').addEventListener('click', async () => {
+  const email = document.getElementById('authInputEmail').value.trim();
+  const errEl = document.getElementById('authError');
+  errEl.textContent = '';
+  errEl.style.color = '#f88';
+
+  if (!email) { errEl.textContent = 'Введи email, чтобы сбросить пароль'; return; }
+
+  try {
+    await auth.sendPasswordResetEmail(email);
+    errEl.style.color = '#a8d47a';
+    errEl.textContent = '✓ Письмо для сброса пароля отправлено на ' + email;
+  } catch (e) {
+    const map = {
+      'auth/user-not-found': 'Аккаунт с таким email не найден',
+      'auth/invalid-email': 'Неверный формат email',
+      'auth/too-many-requests': 'Слишком много попыток, попробуй позже',
+      'auth/network-request-failed': 'Нет соединения с интернетом'
+    };
+    errEl.textContent = map[e.code] || e.message;
+  }
 });
 
 document.getElementById('authSubmitBtn').addEventListener('click', async () => {
@@ -1181,12 +1371,7 @@ document.getElementById('authSubmitBtn').addEventListener('click', async () => {
       try {
         await db.collection('users').doc(newUid).set({ played: [], name }, { merge: true });
       } catch (e) { console.error(e); }
-      if (auth.currentUser && auth.currentUser.uid === newUid) {
-        data = newData;
-        authReady = true;
-        updateAuthUI();
-        render();
-      }
+      // Письмо-подтверждение отправит showVerifyScreen при срабатывании onAuthStateChanged
     }
     closeAuthModal();
   } catch (e) {
@@ -1211,42 +1396,41 @@ auth.onAuthStateChanged(async (user) => {
   const myGen = ++authGen;
   currentUser = user;
   authReady = false;
+
+  if (user && !user.emailVerified) {
+    // Возможно, только что подтвердил — перезагрузим и проверим
+    try { await user.reload(); } catch (e) { console.error(e); }
+    if (myGen !== authGen) return;
+
+    const fresh = auth.currentUser;
+    if (fresh && fresh.emailVerified) {
+      currentUser = fresh;
+      hideVerifyScreen();
+      updateAuthUI();
+      try {
+        await handleUserReady(fresh, myGen);
+      } catch (e) {
+        console.error('sync error:', e);
+        authReady = true;
+        render();
+      }
+      return;
+    }
+
+    // Всё ещё не подтверждён — показываем экран
+    data = { played: [], adminMarked: {}, name: '' };
+    updateAuthUI();
+    render();
+    showVerifyScreen(fresh || user);
+    return;
+  }
+
+  hideVerifyScreen();
   updateAuthUI();
-  render();
 
   try {
     if (user) {
-      const uidKey = UID_PREFIX + user.uid;
-      let base = loadByKey(uidKey);
-
-      let remote = null;
-      try { remote = await loadRemoteData(); }
-      catch (e) { console.error(e); }
-      if (myGen !== authGen) return;
-
-      if (remote) {
-        base = mergeData(base, { played: remote.played || [], name: remote.name });
-      }
-      data = base;
-      saveByKey(uidKey, data);
-      saveRemoteData(data);
-      authReady = true;
-      updateAuthUI();
-      render();
-
-      const guest = loadByKey(GUEST_KEY);
-      const guestPlayed = guest.played || [];
-      if (guestPlayed.length > 0) {
-        const yes = await askTransfer(guestPlayed.length, data.played.length);
-        if (myGen !== authGen) return;
-        if (yes) {
-          data.played = [...new Set([...data.played, ...guestPlayed])].sort();
-          saveByKey(uidKey, data);
-          saveRemoteData(data);
-          saveByKey(GUEST_KEY, { played: [], adminMarked: {}, name: '' });
-          render();
-        }
-      }
+      await handleUserReady(user, myGen);
     } else {
       data = loadByKey(GUEST_KEY);
       authReady = true;
