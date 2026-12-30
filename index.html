@@ -407,7 +407,7 @@
 
   /* ===== Авторизация ===== */
   .auth-bar { display: flex; justify-content: center; align-items: center;
-    flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 13px; }
+    flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 13px; }
   .auth-btn { background: #3d3a36; color: #e8e6e3; border: 1px solid #4a4642;
     border-radius: 8px; padding: 8px 14px; font-size: 13px; cursor: pointer;
     transition: background 0.2s; }
@@ -415,6 +415,23 @@
   .auth-btn-logout { color: #f88; border-color: rgba(255,100,100,0.3); }
   .auth-email { color: #8a8784; max-width: 200px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+
+  /* Маленький аватар в шапке */
+  .header-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #262421;
+    border: 1px solid #4a4642;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #8a8784;
+  }
+  .header-avatar svg { width: 18px; height: 18px; }
+  .header-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
   .auth-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.7);
     display: flex; align-items: center; justify-content: center; z-index: 1000;
@@ -516,7 +533,14 @@
       <div id="authNotLogged">
         <button class="auth-btn" id="btnShowLogin">Войти в аккаунт</button>
       </div>
-      <div id="authLogged" style="display:none; align-items:center; gap:8px;">
+      <div id="authLogged" style="display:none; align-items:center; gap:10px;">
+        <div class="header-avatar" id="headerAvatar" aria-hidden="true">
+          <svg id="headerAvatarDefaultSvg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="22" r="11" stroke="currentColor" stroke-width="4"/>
+            <path d="M12 54C12 44.0589 20.0589 36 30 36H34C43.9411 36 52 44.0589 52 54" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+          </svg>
+          <img id="headerAvatarImg" src="" alt="" style="display:none;">
+        </div>
         <span class="auth-email" id="authEmail"></span>
         <button class="auth-btn auth-btn-logout" id="btnLogout">Выйти</button>
       </div>
@@ -693,7 +717,7 @@ const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
 const ADMIN_EMAIL = 'yagamilightkira003@gmail.com';
 const AVATAR_MAX_DIM = 512;
 const AVATAR_QUALITY = 0.85;
-const AVATAR_MAX_BYTES = 900 * 1024; // с запасом под лимит Firestore 1 МБ
+const AVATAR_MAX_BYTES = 900 * 1024;
 
 function getMskNow() { return new Date(Date.now() + MSK_OFFSET_MS); }
 function formatKey(date) {
@@ -962,20 +986,37 @@ function switchTab(tab) {
 }
 
 function applyAvatarToUI() {
+  // Большой аватар в профиле
   const imgEl = document.getElementById('avatarImg');
   const svgEl = document.getElementById('avatarDefaultSvg');
-  if (!imgEl || !svgEl) return;
-  if (data.avatar) {
-    imgEl.src = data.avatar;
-    imgEl.style.display = 'block';
-    svgEl.style.display = 'none';
-  } else {
-    imgEl.src = '';
-    imgEl.style.display = 'none';
-    svgEl.style.display = 'block';
+  if (imgEl && svgEl) {
+    if (data.avatar) {
+      imgEl.src = data.avatar;
+      imgEl.style.display = 'block';
+      svgEl.style.display = 'none';
+    } else {
+      imgEl.src = '';
+      imgEl.style.display = 'none';
+      svgEl.style.display = 'block';
+    }
   }
   const removeBtn = document.getElementById('btnAvatarRemove');
   if (removeBtn) removeBtn.style.display = data.avatar ? 'inline-block' : 'none';
+
+  // Маленький аватар в шапке
+  const hImg = document.getElementById('headerAvatarImg');
+  const hSvg = document.getElementById('headerAvatarDefaultSvg');
+  if (hImg && hSvg) {
+    if (data.avatar) {
+      hImg.src = data.avatar;
+      hImg.style.display = 'block';
+      hSvg.style.display = 'none';
+    } else {
+      hImg.src = '';
+      hImg.style.display = 'none';
+      hSvg.style.display = 'block';
+    }
+  }
 }
 
 function renderProfile() {
@@ -1380,6 +1421,7 @@ document.getElementById('avatarFileInput').addEventListener('change', async (e) 
     }
     data.avatar = dataUrl;
     saveByKey(storageKey(), data);
+    applyAvatarToUI();
     if (currentUser && currentUser.emailVerified) {
       await db.collection('users').doc(currentUser.uid).set({ avatar: dataUrl }, { merge: true });
     }
@@ -1395,6 +1437,7 @@ document.getElementById('btnAvatarRemove').addEventListener('click', async () =>
   if (errEl) errEl.textContent = '';
   data.avatar = '';
   saveByKey(storageKey(), data);
+  applyAvatarToUI();
   if (currentUser && currentUser.emailVerified) {
     try {
       await db.collection('users').doc(currentUser.uid).set({ avatar: '' }, { merge: true });
@@ -1636,6 +1679,7 @@ function updateAuthUI() {
     logged.style.display = 'none';
     removeAdminUI();
   }
+  applyAvatarToUI();
   renderProfile();
 }
 
